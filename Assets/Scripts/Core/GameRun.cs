@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace SonTob.Core
@@ -24,9 +25,13 @@ namespace SonTob.Core
         /// <summary>마지막 한 수에서 생긴 일. 밤에서 낮으로 바뀌어도 남아 있습니다.</summary>
         public readonly List<string> LastEvents = new List<string>();
 
-        public GameRun(GameConfig config)
+        readonly Random rng;
+
+        /// <summary>seed를 주면 낮 사람들의 시작 칸과 걸음이 늘 같다(테스트용).</summary>
+        public GameRun(GameConfig config, int? seed = null)
         {
             Config = config;
+            rng = seed.HasValue ? new Random(seed.Value) : new Random();
             Map = Village.CreateMap();
             Night = new NightPhase(config, Map);
         }
@@ -65,7 +70,7 @@ namespace SonTob.Core
                 if (Night.Eaten)
                 {
                     Bonus = Night.Bonus;
-                    DayState = new DayPhase(Config, Map, Bonus);
+                    DayState = new DayPhase(Config, Map, Bonus, rng);
                     Phase = Phase.Day;
                 }
                 return;

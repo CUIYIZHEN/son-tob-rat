@@ -1,110 +1,78 @@
+using System;
 using System.Collections.Generic;
 
 namespace SonTob.Core
 {
     /// <summary>
-    /// 마을 사람. 걸을 때는 가는 방향을, 서 있을 때는 정해진 순서대로 돌아보며 직선 앞 몇 칸만 봅니다.
-    /// 내가 한 번 움직일 때(1걸음) 한 칸 움직이거나 고개를 돌립니다.
+    /// 정해진 한 바퀴 길을 도는 사람(또는 고양이). 내가 1걸음 쓸 때마다 멈추거나 한 칸 또는 두 칸 간다.
+    /// 다음 걸음에 몇 칸 갈지는 미리 정해 두어 화면이 머리 위에 보여 줄 수 있다.
+    /// 눈은 가는 방향 앞 SightLength칸이고, 멈춰 있으면 마지막으로 간 방향을 본다.
     /// </summary>
     public class Npc
     {
         public readonly NpcSpec Spec;
         public Pos Pos;
         public Dir Facing;
-        readonly List<Pos> loop = new List<Pos>(); // 한 바퀴 칸 목록
+        readonly Pos[] loop;
+        readonly Random rng;
         int index;
-        int beat;
+
+        /// <summary>다음 걸음에 갈 칸 수(0 멈춤, 1, 2).</summary>
+        public int Planned { get; private set; }
 
         public string Name { get { return Spec.Name; } }
-        public bool IsWalker { get { return loop.Count > 1; } }
+        public int LoopLength { get { return loop.Length; } }
 
-        public Npc(NpcSpec spec, MapData map)
+        public Npc(NpcSpec spec, Random rng)
         {
             Spec = spec;
-            if (spec.Loop != null && spec.Loop.Length > 0)
-            {
-                loop.AddRange(spec.Loop);
-                Pos = loop[0];
-            }
-            else
-            {
-                Pos = spec.Waypoints[0];
-                loop.Add(Pos);
-            }
-            if (spec.Loop == null && spec.Waypoints.Length > 1)
-            {
-                // 길목 사이를 가장 짧은 길로 잇고, 마지막 길목에서 처음으로 돌아옵니다.
-                var all = new List<Pos>(spec.Waypoints);
-                for (int i = 0; i < all.Count; i++)
-                {
-                    var from = all[i];
-                    var to = all[(i + 1) % all.Count];
-                    if (all.Count == 2 && i == 1) to = all[0];
-                    var path = map.Path(from, to, false);
-                    if (path == null) continue;
-                    foreach (var p in path) if (!(i == all.Count - 1 && p == all[0])) loop.Add(p);
-                }
-            }
-            Facing = spec.LookCycle != null && spec.LookCycle.Length > 0 ? spec.LookCycle[0] : FacingToward(NextLoopPos());
+            this.rng = rng ?? new Random(0);
+            loop = spec.Loop;
+            index = spec.RandomStart ? this.rng.Next(loop.Length) : 0;
+            Pos = loop[index];
+            Facing = DirBetween(Pos, loop[(index + 1) % loop.Length], Dir.PlusX);
+            Planned = Roll();
         }
 
-        Pos NextLoopPos() { return loop.Count > 1 ? loop[(index + 1) % loop.Count] : Pos; }
-
-        Dir FacingToward(Pos next)
+        static Dir DirBetween(Pos from, Pos to, Dir fallback)
         {
             Dir d;
-            return Dirs.TryFromDelta(next - Pos, out d) ? d : Facing;
+            return Dirs.TryFromDelta(to - from, out d) ? d : fallback;
         }
 
-        /// <summary>다음 걸음에 볼 방향(머리 위 화살표용).</summary>
-        public Dir NextFacing()
+        int Roll()
         {
-            if (IsWalker)
-            {
-                var next = NextLoopPos();
-                var after = loop[(index + 2) % loop.Count];
-                Dir d;
-                return Dirs.TryFromDelta(after - next, out d) ? d : Facing;
-            }
-            if (Spec.LookCycle == null || Spec.LookCycle.Length == 0) return Facing;
-            int k = Spec.TurnEvery <= 0 ? 1 : Spec.TurnEvery;
-            int nextBeat = beat + 1;
-            return Spec.LookCycle[(nextBeat / k) % Spec.LookCycle.Length];
+            var pace = Spec.Pace;
+            int r = rng.Next(100);
+            if (r < pace[0]) return 0;
+            if (r < pace[0] + pace[1]) return 1;
+            return 2;
         }
 
-        public void Step()
-        {
-            beat++;
-            if (IsWalker)
-            {
-                var next = NextLoopPos();
-                Facing = FacingToward(next);
-                index = (index + 1) % loop.Count;
-                Pos = loop[index];
-                // 도착하면 다음 칸 쪽을 봅니다.
-                Facing = FacingToward(NextLoopPos());
-            }
-            else if (Spec.LookCycle != null && Spec.LookCycle.Length > 0)
-            {
-                int k = Spec.TurnEvery <= 0 ? 1 : Spec.TurnEvery;
-                Facing = Spec.LookCycle[(beat / k) % Spec.LookCycle.Length];
-            }
-        }
+        Pos At(int k) { return loop[(index + k) % loop.Length]; }
 
         /// <summary>다음 걸음에 설 칸.</summary>
-        public Pos NextPos() { return IsWalker ? NextLoopPos() : Pos; }
+        public Pos NextPos() { return At(Planned); }
+
+        /// <summary>다음 걸음에 볼 방향.</summary>
+        public Dir NextFacing() { return Planned == 0 ? Facing : DirBetween(At(Planned - 1), At(Planned), Facing); }
+
+        /// <summary>한 걸음: 정해 둔 칸 수만큼 길을 따라 가고, 다음 걸음 칸 수를 새로 정한다.</summary>
+        public void Step()
+        {
+            var nextFacing = NextFacing();
+            index = (index + Planned) % loop.Length;
+            Pos = loop[index];
+            Facing = nextFacing;
+            Planned = Roll();
+        }
+
+        public List<Pos> Sight(MapData map, int length) { return SightLine(map, Pos, Facing, length); }
 
         /// <summary>다음 걸음에 볼 칸들(화면의 점선 칸).</summary>
         public List<Pos> NextSight(MapData map, int length) { return SightLine(map, NextPos(), NextFacing(), length); }
 
-        /// <summary>한 바퀴 길이(칸).</summary>
-        public int LoopLength { get { return loop.Count; } }
-
-        public List<Pos> Sight(MapData map, int length)
-        {
-            return SightLine(map, Pos, Facing, length);
-        }
-
+        /// <summary>앞으로 곧게 length칸. 길이 아닌 칸(막힌 칸 · 개구멍 · 지도 밖)에서 끊긴다.</summary>
         public static List<Pos> SightLine(MapData map, Pos from, Dir facing, int length)
         {
             var result = new List<Pos>();
@@ -112,7 +80,7 @@ namespace SonTob.Core
             for (int i = 0; i < length; i++)
             {
                 p = p + facing.Step();
-                if (!map.InBounds(p) || map.BlocksSight(p)) break;
+                if (map.BlocksSight(p)) break;
                 result.Add(p);
             }
             return result;
