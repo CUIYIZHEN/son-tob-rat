@@ -56,17 +56,23 @@ namespace SonTob.Core
         }
     }
 
-    public enum Tile { Road, Wall, DogHole }
+    /// <summary>칸의 종류. 막힌 칸(담 · 건물 · 나무 · 바위 · 연못 · 우물 · 장독대 등)은 걷지도 못하고 시선도 막습니다.</summary>
+    public enum Tile { Road, Blocked, DogHole, Outside }
 
     /// <summary>
-    /// 마을 지도. 문자 격자에서 읽습니다(기획서 7장, village-map-v1.txt).
-    /// # 담장·집, . 길, d 개구멍(네 발로만), 그 밖의 글자는 길 위의 표식.
+    /// 도령 집 지도. 문자 격자에서 읽습니다(Village.MapRows).
+    /// 빈칸 = 지도 밖, . 길, d 개구멍, BlockedChars의 글자 = 막힌 칸, 그 밖의 글자는 길 위의 표식.
     /// </summary>
     public class MapData
     {
+        /// <summary>막힌 칸 글자: # 담, G 안채 · 부엌, K 곳간, B 사랑채, E 별채, H 행랑채, h 마구간, M 측간,
+        /// T 나무, r 바위, O 연못, W 우물, J 장독대, X 바깥 풍경.</summary>
+        public const string BlockedChars = "#GKBEHhMTrOWJX";
+
         public readonly int Width;
         public readonly int Height;
         readonly Tile[,] tiles;
+        readonly char[,] chars;
         readonly Dictionary<char, List<Pos>> marks = new Dictionary<char, List<Pos>>();
 
         public MapData(string[] rows)
@@ -74,13 +80,16 @@ namespace SonTob.Core
             Height = rows.Length;
             Width = rows[0].Length;
             tiles = new Tile[Width, Height];
+            chars = new char[Width, Height];
             for (int y = 0; y < Height; y++)
             {
                 if (rows[y].Length != Width) throw new ArgumentException("row " + y + " has length " + rows[y].Length);
                 for (int x = 0; x < Width; x++)
                 {
                     char c = rows[y][x];
-                    if (c == '#') tiles[x, y] = Tile.Wall;
+                    chars[x, y] = c;
+                    if (c == ' ') tiles[x, y] = Tile.Outside;
+                    else if (BlockedChars.IndexOf(c) >= 0) tiles[x, y] = Tile.Blocked;
                     else if (c == 'd') tiles[x, y] = Tile.DogHole;
                     else
                     {
@@ -97,16 +106,22 @@ namespace SonTob.Core
         }
 
         public bool InBounds(Pos p) { return p.X >= 0 && p.Y >= 0 && p.X < Width && p.Y < Height; }
-        public Tile TileAt(Pos p) { return InBounds(p) ? tiles[p.X, p.Y] : Tile.Wall; }
+        public Tile TileAt(Pos p) { return InBounds(p) ? tiles[p.X, p.Y] : Tile.Outside; }
 
-        /// <summary>걷기로 들어갈 수 있는 칸. 개구멍은 네 발(뛰기)이나 밤의 쥐만.</summary>
+        /// <summary>지도 글자 그대로(지도 밖은 빈칸). 그림이 없을 때 도형을 고르는 데 씁니다.</summary>
+        public char CharAt(Pos p) { return InBounds(p) ? chars[p.X, p.Y] : ' '; }
+
+        /// <summary>지도 안의 칸(막힌 칸 포함).</summary>
+        public bool InMap(Pos p) { return TileAt(p) != Tile.Outside; }
+
+        /// <summary>들어갈 수 있는 칸. 개구멍은 밤의 쥐(걸어서)와 낮에 달릴 때만.</summary>
         public bool Walkable(Pos p, bool dogHoleOk)
         {
             var t = TileAt(p);
             return t == Tile.Road || (t == Tile.DogHole && dogHoleOk);
         }
 
-        /// <summary>시선을 막는 칸. 담장과 개구멍은 막습니다.</summary>
+        /// <summary>시선을 막는 칸. 길이 아닌 칸(막힌 칸, 개구멍, 지도 밖)은 모두 막습니다.</summary>
         public bool BlocksSight(Pos p) { return TileAt(p) != Tile.Road; }
 
         public bool HasMark(char c) { return marks.ContainsKey(c); }

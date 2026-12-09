@@ -3,8 +3,9 @@ using System.Collections.Generic;
 namespace SonTob.Core
 {
     /// <summary>
-    /// 밤(기획서 3.1, 4.2): 쥐가 고양이 눈을 피해 늘 같은 칸의 손톱을 먹는다.
-    /// 모든 행동은 1걸음이고, 한 걸음마다 고양이도 길을 따라 한 칸 움직인다.
+    /// 밤(기획서 4.1): 쥐가 고양이 눈을 피해 늘 같은 칸 (7,10)의 손톱을 먹는다.
+    /// 모든 행동은 1걸음이고, 한 걸음마다 고양이도 30칸 길을 따라 한 칸 움직인다.
+    /// 쥐는 밤에 개구멍을 걸어서도 지난다.
     /// 고양이는 걷는 방향 앞 3칸(과 자기 칸)을 본다. 거기에 쥐가 있으면 잡힌다.
     /// 먹으면 곧 낮이 되고, 걸음이 다하도록 못 먹으면 해가 떠서 실패한다.
     /// </summary>
@@ -27,7 +28,7 @@ namespace SonTob.Core
             Config = config; Map = map;
             Hole = map.Mark(Village.RatHole);
             NailTile = map.Mark(Village.NailMark);
-            CatNpc = new Npc(Village.CatSpec(), map);
+            CatNpc = new Npc(Village.CatSpec(), null);
             Player = Hole;
         }
 

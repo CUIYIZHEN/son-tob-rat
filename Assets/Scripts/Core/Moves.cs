@@ -22,6 +22,7 @@ namespace SonTob.Core
         Win,            // 임무 3개를 끝냄
         Suspicion,      // 의심 100 (쥐불놀이)
         StepsOut,       // 낮 남은 걸음 0 (임무를 못 끝냄)
+        SeenAsRat,      // 네발로 달리는 모습을 진짜 도령에게 들킴 (낮, 바로 실패)
         CaughtByCat,    // 고양이 눈에 들어 잡힘 (밤)
         Sunrise,        // 밤 걸음이 다해 해가 뜸
     }
@@ -38,7 +39,7 @@ namespace SonTob.Core
                 var two = at + d.Step() * 2;
                 if (map.Walkable(one, walkThroughDogHoles))
                     list.Add(new Move { Kind = MoveKind.Walk, Dir = d, Target = one, Middle = one });
-                // 달리기는 개구멍을 지날 수 있습니다.
+                // 달리기(네발)는 개구멍을 지날 수 있습니다. 두 칸 중 한 칸이 개구멍이어도 됩니다.
                 if (map.Walkable(one, true) && map.Walkable(two, true))
                     list.Add(new Move { Kind = MoveKind.Run, Dir = d, Target = two, Middle = one });
             }

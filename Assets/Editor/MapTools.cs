@@ -13,10 +13,11 @@ namespace SonTob.Editor
         {
             var map = Village.CreateMap();
             var start = map.Mark(Village.RatHole);
-            var sb = new StringBuilder("쥐구멍에서 임무 셋까지 걸음 길 L (30이어야 한다)\n");
+            var sb = new StringBuilder("쥐구멍에서 임무 셋까지 걸음 길 L (걸어서 26이어야 한다)\n");
             var lord = Village.TheLord;
             var stops = new System.Collections.Generic.List<Pos>();
             foreach (var c in lord.Missions) stops.Add(map.Mark(c));
+            // 낮에 개구멍은 달릴 때만 지나므로 "개구멍 포함"은 참고 값이다.
             sb.AppendLine(lord.Name + ": 걸어서 " + map.ShortestTour(start, stops, false) + "칸, 개구멍 포함 " + map.ShortestTour(start, stops, true) + "칸");
             Debug.Log(sb.ToString());
             EditorUtility.DisplayDialog("걸음 길 L", sb.ToString(), "확인");
