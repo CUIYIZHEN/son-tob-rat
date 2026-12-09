@@ -7,11 +7,12 @@ namespace SonTob.Game
     /// <summary>
     /// 화면 전체. 규칙은 SonTob.Core에 있고, 여기서는 그리기와 입력만 합니다.
     /// 씬에 아무것도 없어도 Bootstrap이 이 컴포넌트를 만듭니다.
-    /// 흐름: 제목 → 그림 컷 2장 → 밤 → (먹으면) 2초 새벽 → 낮 → 끝.
+    /// 흐름: 제목(설화 한 줄) → 조작 방법(처음 한 번) → 밤 → (먹으면) 2초 새벽 → 낮(임무마다 컷) → 끝.
+    /// 지도는 Resources/Art/map_day.png 한 장을 배경으로 깔고, 칸 위 표시와 캐릭터만 코드가 그린다.
     /// </summary>
     public class GameView : MonoBehaviour
     {
-        enum Mode { Title, Cutscene, Tutorial, Playing, Dawn, End }
+        enum Mode { Title, Tutorial, Playing, Dawn, MissionCut, End }
 
         // 색 (낮 / 밤)
         static readonly Color DayGround = new Color(0.86f, 0.80f, 0.66f);
@@ -21,9 +22,8 @@ namespace SonTob.Game
         static readonly Color NightBlocked = new Color(0.14f, 0.17f, 0.22f);
         static readonly Color NightWall = new Color(0.30f, 0.32f, 0.42f);
         static readonly Color DogHoleCol = new Color(0.35f, 0.30f, 0.25f);
-        static readonly Color WellCol = new Color(0.45f, 0.65f, 0.85f);
         static readonly Color HoleCol = new Color(0.08f, 0.06f, 0.05f);
-        static readonly Color SightCol = new Color(1f, 0.70f, 0.15f);
+        static readonly Color SightCol = new Color(1f, 0.45f, 0.65f);          // 사람 눈: 분홍(기획서 4.2)
         static readonly Color RealSightCol = new Color(0.92f, 0.18f, 0.18f);
         static readonly Color CatSightCol = new Color(0.95f, 0.15f, 0.15f);
         static readonly Color DarkCol = new Color(0.02f, 0.03f, 0.07f, 0.80f);
@@ -37,10 +37,20 @@ namespace SonTob.Game
         static readonly Color NailCol = new Color(1f, 0.93f, 0.55f);
         static readonly float[] BandAlpha = { 0.42f, 0.28f, 0.14f }; // 시선 띠: 멀수록 옅게
 
+        static readonly Color[] MissionCols =
+        {
+            new Color(0.25f, 0.45f, 0.95f),   // 사랑채: 파랑
+            new Color(1f, 0.50f, 0.15f),      // 마구간: 주황
+            new Color(0.30f, 0.75f, 0.35f),   // 곳간: 초록
+        };
+
         const float DoubleTapSeconds = 0.3f;
-        const float CutSeconds = 3f;      // 그림 컷 한 장(기획서 5.2)
-        const float DawnSeconds = 2f;     // 먹은 뒤 아침이 될 때까지(기획서 3.1)
-        const int CutCount = 2;
+        const float CutSeconds = 3f;      // 그림 컷 한 장(기획서 6.2)
+        const float DawnSeconds = 2f;     // 먹은 뒤 아침이 될 때까지(기획서 4.1)
+
+        // 지도 그림(map_day.png, 1070 × 1470)에서 칸 (x, y)의 가운데 = (MapU0 + (x − y) · MapHalfW, MapV0 + (x + y) · MapHalfH) 픽셀.
+        // 그림의 타일 이음매에 칸 테두리를 맞춰 잰 값이다. 그림을 바꾸면 다시 잰다.
+        const float MapU0 = 549.5f, MapV0 = 46.5f, MapHalfW = 89.5f, MapHalfH = 41.4f;
 
         Mode mode = Mode.Title;
         GameConfig config;
@@ -53,20 +63,20 @@ namespace SonTob.Game
 
         readonly List<string> toasts = new List<string>();
         float toastUntil;
-        bool catHintShown;
         bool tutorialShown;   // 조작 설명 팝업은 앱을 켠 뒤 처음 시작할 때 한 번
         float dayHintUntil;   // 낮이 시작된 뒤 규칙 안내를 보여 주는 시간
 
-        // 처음에는 규칙을 짧게: 밤 규칙은 시작 화면에, 낮 규칙은 새벽에 보여 준다.
-        const string NightRule = "고양이를 피해 도령의 손톱을 먹어 도령으로 둔갑하자.\n빠를수록 유리할지도?";
-        const string DayRuleA = "해가 지기 전, 사람들을 피해 임무를 완성하면 성공.";
-        const string DayRuleB = "남은 걸음이 0이 되거나 의심이 100이 되면 실패.";
+        // 처음에는 설화 한 줄만(기획서 6.1). 밤 목표는 밤이 시작될 때 아래에, 낮 규칙은 새벽에 보여 준다.
+        const string Legend = "제 몸에서 떨어진 것을 함부로 버리면,\n그걸 먹은 쥐가 어느 밤\n내 얼굴로 돌아온다고 했다.";
+        const string NightGoal = "고양이를 피해 손톱을 먹자";
+        const string DayRuleA = "해가 지기 전, 도령 노릇을 하며 임무 세 개를 끝내자.";
+        const string DayRuleB = "달리다 들키면 의심 +50. 의심 100이나 걸음 0이면 실패.";
 
         // 쥐가 바라보는 방향(밤에 앞 3칸만 보임)
         Dir ratFacing = Dir.PlusX;
 
-        // 그림 컷과 새벽
-        int cutIndex;
+        // 임무 컷과 새벽
+        int cutMission = -1;
         float cutStart;
         float dawnStart;
         float endStart;
@@ -77,8 +87,10 @@ namespace SonTob.Game
         Color fadeCol;
         const float FadeSeconds = 1.4f;
 
-        // 두 칸 달린 직후에는 네 발로 뛰는 모습(다음 한 칸 걷기 · 기다리기에 사람 모습으로 돌아옴)
-        bool ranLast;
+        bool doorHintShown;   // 「개구멍을 지나면 네 발 상태가 돼요」는 낮에 한 번
+        // 머리 위 말풍선 한 줄(처음 진짜 도령을 마주칠 때)
+        string myBubble;
+        float myBubbleUntil;
 
         // 한 걸음 사이 미끄러지듯 옮겨 가는 그림(걸음마다 다시 그리므로 이전 칸을 기억해 둔다)
         const float GlideSeconds = 0.22f;
@@ -110,7 +122,7 @@ namespace SonTob.Game
             }
             cam.orthographic = true;
             cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.transform.position = new Vector3(0, -2.75f, -10);
+            cam.transform.position = new Vector3(0, -4.1f, -10);
             staticRoot = new GameObject("Map").transform;
             dynamicRoot = new GameObject("Pieces").transform;
             font = Resources.Load<Font>("Fonts/HUD");
@@ -123,34 +135,25 @@ namespace SonTob.Game
         {
             config = new GameConfig();
             run = new GameRun(config);
-            ratFacing = Dir.PlusX;
-            pendingDir = null;
-            ranLast = false;
+            ResetPlayerView();
             zoomOut = false;
             BuildStatic();
             Refresh();
-            mode = Mode.Cutscene;
-            cutIndex = 0;
-            cutStart = Time.time;
-        }
-
-        void NextCut()
-        {
-            cutIndex++;
-            cutStart = Time.time;
-            if (cutIndex >= CutCount) EndCutscene();
-        }
-
-        void EndCutscene()
-        {
             if (!tutorialShown)
             {
-                tutorialShown = true;
-                catHintShown = true;   // 팝업이 고양이 눈과 조작을 함께 알려 준다
+                tutorialShown = true;   // 조작 방법 팝업은 앱을 켠 뒤 처음 시작할 때 한 번
                 mode = Mode.Tutorial;
                 return;
             }
             BeginPlaying();
+        }
+
+        void ResetPlayerView()
+        {
+            ratFacing = Dir.PlusX;
+            pendingDir = null;
+            doorHintShown = false;
+            myBubble = null;
         }
 
         void BeginPlaying()
@@ -158,30 +161,39 @@ namespace SonTob.Game
             mode = Mode.Playing;
             fadeStart = Time.time; fadeCol = new Color(0.02f, 0.03f, 0.07f);
             Refresh();
-            if (!catHintShown)
-            {
-                catHintShown = true;
-                Toast(new List<string> { "붉은 칸이 고양이 눈이에요. 지나가기를 기다려요.", "길 위에 뜬 칸을 누르면 가요. 둘째 칸은 달리기." }, 6f);
-            }
+            Toast(NightGoal, 5f);
         }
 
         void RetryNight()
         {
             run.RetryNight();
-            ratFacing = Dir.PlusX;
-            pendingDir = null;
-            ranLast = false;
+            ResetPlayerView();
             BuildStatic();
             Refresh();
+            Toast(NightGoal, 3f);
         }
 
         void Play(Move m)
         {
             var before = run.Phase;
             if (m.Kind == MoveKind.Walk || m.Kind == MoveKind.Run) ratFacing = m.Dir;
-            ranLast = m.Kind == MoveKind.Run;
             run.Apply(m);
             Toast(run.LastEvents);
+            var d = run.DayState;
+            if (before == Phase.Day && d != null)
+            {
+                if (d.FirstLordMeeting) { myBubble = "나랑 닮은 사람이네."; myBubbleUntil = Time.time + 3f; }
+                if (d.JustDone >= 0)
+                {
+                    // 임무를 끝낸 바로 뒤에 그 임무의 컷을 한 번(기획서 6.1). 마지막 임무면 컷 다음에 끝 화면.
+                    cutMission = d.JustDone;
+                    cutStart = Time.time;
+                    mode = Mode.MissionCut;
+                    pendingDir = null;
+                    Refresh();
+                    return;
+                }
+            }
             if (run.Phase == Phase.Over) { mode = Mode.End; endStart = Time.time; Refresh(); return; }
             if (before == Phase.Night && run.Phase == Phase.Day)
             {
@@ -193,12 +205,33 @@ namespace SonTob.Game
                 return;
             }
             Refresh();
+            if (run.Phase == Phase.Day) DogHoleHint();
+        }
+
+        void FinishMissionCut()
+        {
+            cutMission = -1;
+            if (run.Phase == Phase.Over) { mode = Mode.End; endStart = Time.time; Refresh(); return; }
+            mode = Mode.Playing;
+            Refresh();
+        }
+
+        /// <summary>낮에 개구멍 옆 칸에 처음 설 때 한 번(기획서 6.1).</summary>
+        void DogHoleHint()
+        {
+            if (doorHintShown) return;
+            foreach (var dir in Dirs.All)
+                if (run.Map.TileAt(run.DayState.Player + dir.Step()) == Tile.DogHole)
+                {
+                    doorHintShown = true;
+                    Toast("개구멍을 지나면 네 발 상태가 돼요", 4f);
+                    return;
+                }
         }
 
         void FinishDawn()
         {
             mode = Mode.Playing;
-            ranLast = false;
             fadeStart = Time.time; fadeCol = new Color(1f, 0.93f, 0.75f);
             BuildStatic();
             Refresh();
@@ -299,8 +332,6 @@ namespace SonTob.Game
             if (k >= 1f) glides.Clear();
         }
 
-        static readonly Color NightTint = new Color(0.46f, 0.52f, 0.78f);
-
         static void Clear(Transform t)
         {
             for (int i = t.childCount - 1; i >= 0; i--) Destroy(t.GetChild(i).gameObject);
@@ -312,58 +343,48 @@ namespace SonTob.Game
 
         // ───────────────────────── 그리기
 
+        static readonly Color NightMapTint = new Color(0.30f, 0.34f, 0.52f);
+
         void BuildStatic()
         {
             Clear(staticRoot);
             prevPos.Clear();
             var map = run.Map;
             bool night = run.Phase == Phase.Night;
-            cam.backgroundColor = night ? new Color(0.04f, 0.05f, 0.09f) : new Color(0.93f, 0.91f, 0.84f);
+            cam.backgroundColor = night ? new Color(0.04f, 0.05f, 0.09f) : new Color(0.93f, 0.95f, 0.98f);
+
+            // 지도 그림 한 장(기획서 3장, UI 문서 2절). 칸 (0,0)의 가운데를 원점에 맞추고,
+            // 가로는 칸 폭 1, 세로는 칸 높이 0.5가 되도록 늘린다.
+            var mapTex = Art.Tex("map_day");
+            if (mapTex != null)
+            {
+                float ppu = MapHalfW * 2f;    // 칸 폭(픽셀) = 1유닛
+                var sprite = Art.Get("map_day", MapU0 / mapTex.width, 1f - MapV0 / mapTex.height, ppu);
+                var bg = Put(staticRoot, sprite, Vector3.zero, night ? NightMapTint : Color.white, -100);
+                bg.transform.localScale = new Vector3(1f, (MapHalfW * 2f) / (MapHalfH * 4f), 1f);
+                return;
+            }
+
+            // 그림이 없을 때: 칸을 도형으로(길 = 흙색 마름모, 막힌 칸 = 풀숲 무늬와 낮은 블록, 개구멍 = 검은 구멍).
             for (int y = 0; y < map.Height; y++)
                 for (int x = 0; x < map.Width; x++)
                 {
                     var p = new Pos(x, y);
                     var tile = map.TileAt(p);
-                    char mark = map.MarkAt(p);
-                    if (tile == Tile.Wall)
+                    if (tile == Tile.Outside) continue;
+                    if (tile == Tile.Blocked)
                     {
-                        // 막힌 칸: 길과 다른 무늬의 바닥 위에 칸을 꽉 채우는 낮은 돌 블록(기획서 3.3).
-                        // 블록 높이가 칸 높이 안이라 뒤에 선 쥐나 사람이 가려지지 않고, 옆으로 비집고 갈 틈처럼 보이지 않는다.
-                        var tint = night ? NightTint : Color.white;
-                        if (PutArt(staticRoot, "blocked", 0.5f, 0.5f, ToWorld(p), tint, Order(p, 0)) == null)
-                            Put(staticRoot, Shapes.Hatch, ToWorld(p), night ? NightBlocked : DayBlocked, Order(p, 0));
-                        if (PutArt(staticRoot, "wall_block", 0.5f, 0.333f, ToWorld(p), tint, Order(p, 5)) == null)
-                        {
-                            var wallCol = night ? NightWall : DayWall;
-                            Put(staticRoot, Shapes.EdgeSE, ToWorld(p), wallCol, Order(p, 5));
-                            Put(staticRoot, Shapes.EdgeSW, ToWorld(p), wallCol, Order(p, 5));
-                        }
+                        Put(staticRoot, Shapes.Hatch, ToWorld(p), night ? NightBlocked : DayBlocked, Order(p, 0));
+                        var wallCol = night ? NightWall : DayWall;
+                        Put(staticRoot, Shapes.EdgeSE, ToWorld(p), wallCol, Order(p, 5));
+                        Put(staticRoot, Shapes.EdgeSW, ToWorld(p), wallCol, Order(p, 5));
                         continue;
                     }
-                    var gtint = night ? NightTint : Color.white;
-                    string groundArt = (x * 7 + y * 13) % 2 == 0 ? "ground_a" : "ground_b";
                     var ground = night ? NightGround : DayGround;
                     if (tile == Tile.DogHole) ground = DogHoleCol;
-                    if (mark == Village.Well) ground = WellCol;
-                    if (PutArt(staticRoot, groundArt, 0.5f, 0.5f, ToWorld(p), gtint, Order(p, 0)) == null)
-                        Put(staticRoot, Shapes.Diamond, ToWorld(p), ground, Order(p, 0));
-                    bool art = Art.Get("hole") != null;
-                    if (mark == Village.RatHole)
-                    {
-                        if (!art || PutArt(staticRoot, "hole", 0.5f, 0.5f, ToWorld(p), gtint, Order(p, 1)) == null)
-                            Put(staticRoot, Shapes.Circle, ToWorld(p), HoleCol, Order(p, 1), 0.35f);
-                    }
-                    else if (mark == Village.Well)
-                    {
-                        if (PutArt(staticRoot, "well", 0.5f, 0.1f, ToWorld(p, -0.08f), gtint, Order(p, 6), 0.8f) == null)
-                            Put(staticRoot, Shapes.Circle, ToWorld(p), WellCol, Order(p, 1), 0.5f);
-                    }
-                    if (tile == Tile.DogHole)
-                    {
-                        // 개구멍: 담 아래에 반원 구멍이 뚫린 블록
-                        if (PutArt(staticRoot, "doghole", 0.5f, 0.333f, ToWorld(p), gtint, Order(p, 5)) == null)
-                            Put(staticRoot, Shapes.Circle, ToWorld(p), new Color(0.1f, 0.08f, 0.06f), Order(p, 1), 0.28f);
-                    }
+                    Put(staticRoot, Shapes.Diamond, ToWorld(p), ground, Order(p, 0));
+                    if (map.CharAt(p) == Village.RatHole) Put(staticRoot, Shapes.Circle, ToWorld(p), HoleCol, Order(p, 1), 0.35f);
+                    if (tile == Tile.DogHole) Put(staticRoot, Shapes.Circle, ToWorld(p), new Color(0.1f, 0.08f, 0.06f), Order(p, 1), 0.28f);
                 }
         }
 
@@ -422,17 +443,21 @@ namespace SonTob.Game
         void DrawDay(DayPhase d)
         {
             var map = d.Map;
-            // 임무 칸
+            // 임무 칸: 색 마름모 테두리, 끝낸 임무는 붉은 도장
             for (int i = 0; i < d.As.Missions.Length; i++)
                 foreach (var p in map.Marks(d.As.Missions[i]))
                 {
-                    var c = d.Done[i] ? new Color(0.5f, 0.5f, 0.5f, 0.5f) : LordCol;
-                    Put(dynamicRoot, Shapes.Diamond, ToWorld(p), new Color(c.r, c.g, c.b, 0.75f), Order(p, 1), 0.7f);
-                    string[] icons = { "mission_seodang", "mission_jeongja", "mission_jangseung" };
-                    PutArt(dynamicRoot, icons[i], 0.5f, 0.12f, ToWorld(p, -0.02f), d.Done[i] ? new Color(0.6f, 0.6f, 0.6f, 0.65f) : Color.white, Order(p, 8), 0.8f);
+                    var c = MissionCols[i % MissionCols.Length];
+                    if (!d.Done[i])
+                    {
+                        Put(dynamicRoot, Shapes.Diamond, ToWorld(p), new Color(c.r, c.g, c.b, 0.30f), Order(p, 1), 0.9f);
+                        Put(dynamicRoot, Shapes.DiamondEdge, ToWorld(p), new Color(c.r, c.g, c.b, 0.95f), Order(p, 3), 0.96f);
+                    }
+                    else
+                        Put(dynamicRoot, Shapes.Ring, ToWorld(p, 0.04f), new Color(0.80f, 0.12f, 0.10f, 0.95f), Order(p, 8), 0.46f);
                 }
 
-            // 시선
+            // 시선: 사람은 분홍, 진짜 도령은 붉게
             foreach (var n in d.Npcs)
             {
                 bool real = n.Spec.IsRealLord;
@@ -441,7 +466,7 @@ namespace SonTob.Game
 
             DrawCandidates(d.Candidates(), d.ActHere(), d.Player);
 
-            // 사람들: 물방울 그림자(뾰족한 쪽 = 보는 쪽) + 몸 + 머리 위 다음 방향 화살표
+            // 사람들: 물방울 그림자(뾰족한 쪽 = 보는 쪽) + 몸 + 머리 위 다음 걸음 표시
             foreach (var n in d.Npcs)
             {
                 var gd = Track(n.Name, n.Pos);
@@ -453,22 +478,51 @@ namespace SonTob.Game
                 var body = PutArt(dynamicRoot, NpcArt(n.Spec.Name), 0.5f, 0.06f, ToWorld(n.Pos, -0.02f), Color.white, Order(n.Pos, 10), 0.62f, FacesLeft(n.Facing));
                 if (body == null) body = Put(dynamicRoot, Shapes.Circle, ToWorld(n.Pos, 0.28f), c, Order(n.Pos, 10), 0.42f);
                 AddGlide(body, gd);
+                body.name = n.Name;
                 if (n.Spec.IsRealLord)
                     AddGlide(Put(dynamicRoot, Shapes.Ring, ToWorld(n.Pos, 0.02f), RealSightCol, Order(n.Pos, 9), 0.62f), gd);
-                // 다음 걸음에 볼 방향. 같은 방향을 이어 보더라도 늘 그린다(없어졌다 나타나 보이지 않게).
-                var next = n.NextFacing();
-                var arrow = Put(dynamicRoot, Shapes.Arrow, ToWorld(n.Pos, 0.86f) + ScreenVector(next) * 0.24f, new Color(1f, 0.86f, 0.22f, 1f), Order(n.Pos, 12), 0.6f);
-                arrow.transform.rotation = Quaternion.Euler(0, 0, Angle(next));
-                AddGlide(arrow, gd);
-                body.name = n.Name;
+
+                // 다음 걸음(기획서 4.2): 멈춤 = 노란 동그라미, 한 칸 = 화살표 하나, 두 칸 = 화살표 둘. 갈 칸은 노란 테두리.
+                var yellow = new Color(1f, 0.86f, 0.22f, 1f);
+                var head = ToWorld(n.Pos, 0.86f);
+                if (n.Planned == 0)
+                    AddGlide(Put(dynamicRoot, Shapes.Circle, head, yellow, Order(n.Pos, 12), 0.2f), gd);
+                else
+                {
+                    var next = n.NextFacing();
+                    var v = ScreenVector(next).normalized;
+                    for (int k = 0; k < n.Planned; k++)
+                    {
+                        var arrow = Put(dynamicRoot, Shapes.Arrow, head + v * (0.1f + 0.2f * k - 0.1f * (n.Planned - 1)), yellow, Order(n.Pos, 12), 0.5f);
+                        arrow.transform.rotation = Quaternion.Euler(0, 0, Angle(next));
+                        AddGlide(arrow, gd);
+                    }
+                    var to = n.NextPos();
+                    Put(dynamicRoot, Shapes.DiamondEdge, ToWorld(to), new Color(1f, 0.86f, 0.22f, 0.9f), Order(to, 3), 0.86f);
+                }
+
+                // 들켰을 때: 느낌표 말풍선, 진짜 도령이 걷는 나를 보면 점 세 개
+                if (d.SawMe.Contains(n))
+                {
+                    var bubbleAt = ToWorld(n.Pos, 1.15f);
+                    AddGlide(Put(dynamicRoot, Shapes.Circle, bubbleAt, Color.white, Order(n.Pos, 13), 0.36f), gd);
+                    if (d.LordThinks && n.Spec.IsRealLord)
+                        for (int k = -1; k <= 1; k++)
+                            AddGlide(Put(dynamicRoot, Shapes.Circle, bubbleAt + new Vector3(0.07f * k, 0, 0), new Color(0.2f, 0.15f, 0.1f), Order(n.Pos, 14), 0.06f), gd);
+                    else
+                    {
+                        AddGlide(Put(dynamicRoot, Shapes.Circle, bubbleAt + new Vector3(0, 0.03f, 0), new Color(0.85f, 0.15f, 0.1f), Order(n.Pos, 14), 0.07f), gd);
+                        AddGlide(Put(dynamicRoot, Shapes.Circle, bubbleAt + new Vector3(0, -0.07f, 0), new Color(0.85f, 0.15f, 0.1f), Order(n.Pos, 14), 0.045f), gd);
+                    }
+                }
             }
 
-            // 나(도령으로 둔갑한 쥐)
-            // 두 칸을 달린 직후에는 사람 모습 그대로 네 발로 뛰는 그림
+            // 나(도령으로 둔갑한 쥐). 달린 걸음에는 네발 모습, 걷거나 기다리면 사람 모습으로 돌아온다.
+            bool four = d.FourLegs;
             var pd = Track("나", d.Player);
-            var me = PutArt(dynamicRoot, ranLast ? "lord_run" : "lord", 0.5f, 0.06f, ToWorld(d.Player, -0.02f), Color.white, Order(d.Player, 13), 0.62f, FacesLeft(ratFacing));
+            var me = PutArt(dynamicRoot, four ? "lord_run" : "lord", 0.5f, 0.06f, ToWorld(d.Player, -0.02f), Color.white, Order(d.Player, 13), 0.62f, FacesLeft(ratFacing));
             if (me == null)
-                me = Put(dynamicRoot, Shapes.Circle, ToWorld(d.Player, ranLast ? 0.18f : 0.30f), LordCol, Order(d.Player, 13), ranLast ? 0.60f : 0.46f);
+                me = Put(dynamicRoot, Shapes.Circle, ToWorld(d.Player, four ? 0.18f : 0.30f), LordCol, Order(d.Player, 13), four ? 0.60f : 0.46f);
             AddGlide(me, pd);
             AddGlide(Put(dynamicRoot, Shapes.Ring, ToWorld(d.Player, 0.02f), new Color(1f, 0.95f, 0.5f), Order(d.Player, 12), 0.62f), pd);
             camTarget = ToWorld(d.Player);
@@ -478,8 +532,8 @@ namespace SonTob.Game
         {
             switch (name)
             {
-                case "우물가 아낙": return "villager_ajumma";
-                case "서당 아이": return "villager_child";
+                case "찬모": return "villager_ajumma";
+                case "글벗 아이": return "villager_child";
                 case "장꾼": return "villager_peddler";
                 case "농부": return "villager_farmer";
                 default: return "lord";   // 진짜 도령
@@ -490,14 +544,14 @@ namespace SonTob.Game
         {
             var map = n.Map;
 
-            // 어둠: 쥐는 바라보는 방향 앞 3칸(과 제 칸)만 본다(기획서 3.1)
+            // 어둠: 쥐는 바라보는 방향 앞 3칸(과 제 칸)만 본다(기획서 4.1). 지도 그림은 남색으로 어둡게 깔려 있다.
             var lit = new HashSet<Pos>(Npc.SightLine(map, n.Player, ratFacing, n.Config.SightLength));
             lit.Add(n.Player);
             for (int y = 0; y < map.Height; y++)
                 for (int x = 0; x < map.Width; x++)
                 {
                     var p = new Pos(x, y);
-                    if (!lit.Contains(p)) Put(dynamicRoot, Shapes.Diamond, ToWorld(p), DarkCol, Order(p, 1), 1.02f);
+                    if (map.InMap(p) && !lit.Contains(p)) Put(dynamicRoot, Shapes.Diamond, ToWorld(p), DarkCol, Order(p, 1), 1.02f);
                 }
 
             // 고양이 눈: 어둠 속에서도 붉게 보인다(자기 칸 포함). 다음 걸음에 닿을 칸은 점선.
@@ -568,11 +622,12 @@ namespace SonTob.Game
             FitCamera();
             UpdateGlides();
 
-            if (mode == Mode.Cutscene)
+            if (mode == Mode.MissionCut)
             {
-                if (Time.time - cutStart >= CutSeconds) NextCut();
-                else if (Input.GetMouseButtonDown(0) && !PointerOverHud(Input.mousePosition)) NextCut();
-                else if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return)) NextCut();
+                // 약 3초, 탭하면 바로 넘어간다(기획서 6.2)
+                float age = Time.time - cutStart;
+                if (age >= CutSeconds) FinishMissionCut();
+                else if (age > 0.25f && (Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return))) FinishMissionCut();
                 return;
             }
             if (mode == Mode.Dawn)
@@ -717,11 +772,12 @@ namespace SonTob.Game
             float aspect = Mathf.Max(0.3f, cam.aspect);
             bool close = mode == Mode.Playing || mode == Mode.Dawn || mode == Mode.Tutorial;
             // 가까이: 마름모 7칸쯤이 가로에 들어오게. 지도 보기: 마을 전체.
+            // 지도 보기: 세로 띠 전체(가로 약 5칸, 세로 x + y = 4~29).
             float near = Mathf.Max(2.4f, 3.6f / aspect);
-            float far = Mathf.Max(3.6f, 6.6f / aspect);
+            float far = Mathf.Max(3.9f, 2.9f / aspect);
             float size = (zoomOut || !close) ? far : near;
             cam.orthographicSize = Mathf.Lerp(cam.orthographicSize, size, 0.2f);
-            var center = (zoomOut || !close) ? new Vector3(0, -2.75f, 0) : camTarget;
+            var center = (zoomOut || !close) ? new Vector3(0, -4.1f, 0) : camTarget;
             var target = new Vector3(center.x, center.y - 0.4f, -10f);
             cam.transform.position = Vector3.Lerp(cam.transform.position, target, 0.2f);
         }
@@ -810,7 +866,7 @@ namespace SonTob.Game
             float W = Screen.width / uiScale, H = Screen.height / uiScale;
             var paper = new Color(0.98f, 0.96f, 0.90f, 0.94f);
 
-            if (mode == Mode.Cutscene) { DrawCutscene(W, H); return; }
+            if (mode == Mode.MissionCut) { DrawMissionCut(W, H); return; }
 
             DrawFade(W, H);
 
@@ -822,7 +878,7 @@ namespace SonTob.Game
                 GUILayout.BeginArea(new Rect(r.x + 18, r.y + 18, r.width - 36, r.height - 36));
                 GUILayout.Label("손톱 먹은 쥐", sTitle);
                 GUILayout.Space(22);
-                GUILayout.Label(NightRule, sRule);
+                GUILayout.Label(Legend, sRule);
                 GUILayout.FlexibleSpace();
                 if (GUILayout.Button("시작", sButton, GUILayout.Height(48))) StartRun();
                 GUILayout.EndArea();
@@ -833,9 +889,8 @@ namespace SonTob.Game
 
             if (mode == Mode.End)
             {
-                // 성공 · 의심 100 실패에는 끝 그림이 있다(없으면 예전처럼 글 상자만). 그림을 먼저 보여 주고 글 상자는 뒤에.
-                string endName = run.Ended == EndReason.Win ? "end_success" : run.Ended == EndReason.Suspicion ? "end_fail" : null;
-                var endTex = endName != null ? Art.Tex(endName) : null;
+                // 끝 컷을 2.5초 보여 준 뒤 결과 글 상자(기획서 6.2). 그림 파일이 없으면 글 상자만.
+                var endTex = Art.Tex(EndArt(run.Ended));
                 float endAge = Time.time - endStart;
                 if (endTex != null)
                 {
@@ -885,17 +940,27 @@ namespace SonTob.Game
         void RestartAtNight()
         {
             run.Restart();
-            ratFacing = Dir.PlusX;
-            pendingDir = null;
-            ranLast = false;
+            ResetPlayerView();
             zoomOut = false;
             mode = Mode.Playing;
             fadeStart = Time.time; fadeCol = new Color(0.02f, 0.03f, 0.07f);
             BuildStatic();
             Refresh();
+            Toast(NightGoal, 3f);
         }
 
-        // ───────────────────────── 조작 설명 팝업 (인트로 컷 다음, 튜토리얼처럼)
+        static string EndArt(EndReason r)
+        {
+            switch (r)
+            {
+                case EndReason.Win: return "end_success";
+                case EndReason.Suspicion: case EndReason.SeenAsRat: return "end_fail";      // 쥐불놀이
+                case EndReason.StepsOut: return "end_stepsout";                              // 그림이 오면 넣는다
+                default: return "end_none";
+            }
+        }
+
+        // ───────────────────────── 조작 설명 팝업 (처음 시작할 때 한 번)
 
         void DrawTutorial(float W, float H, Color paper)
         {
@@ -976,101 +1041,32 @@ namespace SonTob.Game
             sRule.normal.textColor = old;
         }
 
-        // ───────────────────────── 그림 컷 (기획서 5)
+        // ───────────────────────── 임무 컷 (기획서 6.1)
 
-        void DrawCutscene(float W, float H)
+        void DrawMissionCut(float W, float H)
         {
-            var cutTex = Art.Tex(cutIndex == 0 ? "cut1" : "cut2");
+            var lord = Village.TheLord;
+            int i = Mathf.Clamp(cutMission, 0, lord.MissionCuts.Length - 1);
+            var cutTex = Art.Tex(lord.MissionCuts[i]);
             if (cutTex != null) GUI.DrawTexture(new Rect(0, 0, W, H), cutTex, ScaleMode.ScaleAndCrop);
-            else if (cutIndex == 0) DrawCutLord(W, H);
-            else DrawCutVow(W, H);
+            else
+            {
+                // 그림이 아직 없으면 어두운 바탕에 임무 이름만
+                Rct(new Rect(0, 0, W, H), new Color(0.08f, 0.06f, 0.05f, 0.92f));
+                var c = MissionCols[i % MissionCols.Length];
+                var old = sTitle.normal.textColor;
+                sTitle.normal.textColor = new Color(c.r * 0.6f + 0.4f, c.g * 0.6f + 0.4f, c.b * 0.6f + 0.4f);
+                GUI.Label(new Rect(0, H * 0.36f, W, 40), lord.MissionNames[i] + " · " + lord.MissionActs[i], sTitle);
+                sTitle.normal.textColor = old;
+            }
 
-            // 자막 한 줄
+            // 자막 한 줄(글자는 그림에 넣지 않고 게임이 쓴다)
             Rct(new Rect(0, H * 0.84f, W, H * 0.16f), new Color(0, 0, 0, 0.62f));
-            string line = cutIndex == 0 ? "쌀을 도둑맞은 도령은 고양이를 풀어 놓았다." : "내가 쌀을 구해 오마.";
-            GUI.Label(new Rect(16, H * 0.84f, W - 32, H * 0.16f), line, sCaption);
+            GUI.Label(new Rect(16, H * 0.84f, W - 32, H * 0.16f), lord.MissionCaptions[i], sCaption);
 
             // 남은 시간 줄
             float t = Mathf.Clamp01((Time.time - cutStart) / CutSeconds);
             Rct(new Rect(0, H * 0.84f - 3, W * t, 3), new Color(1f, 0.85f, 0.4f, 0.9f));
-
-            // 건너뛰기 (탭하면 다음 장)
-            var skip = new Rect(W - 96, 12, 84, 34);
-            hudRects.Add(skip);
-            if (GUI.Button(skip, "건너뛰기", sButton)) EndCutscene();
-        }
-
-        /// <summary>그림 1: 쌀 창고 앞, 화난 도령의 큰 그림자와 문 밖으로 튀어 나가는 고양이.</summary>
-        void DrawCutLord(float W, float H)
-        {
-            Rct(new Rect(0, 0, W, H), new Color(0.17f, 0.10f, 0.09f));
-            Rct(new Rect(0, H * 0.70f, W, H * 0.30f), new Color(0.10f, 0.07f, 0.06f));
-            // 쌀 창고와 열린 문(안쪽에서 새어 나오는 불빛)
-            Rct(new Rect(W * 0.46f, H * 0.28f, W * 0.50f, H * 0.42f), new Color(0.30f, 0.20f, 0.15f));
-            Rct(new Rect(W * 0.43f, H * 0.21f, W * 0.56f, H * 0.08f), new Color(0.20f, 0.12f, 0.10f));
-            Rct(new Rect(W * 0.58f, H * 0.38f, W * 0.22f, H * 0.32f), new Color(0.98f, 0.80f, 0.42f));
-            Disc(W * 0.64f, H * 0.66f, W * 0.04f, W * 0.025f, new Color(0.95f, 0.92f, 0.82f));   // 쌀가마
-            Disc(W * 0.72f, H * 0.665f, W * 0.04f, W * 0.025f, new Color(0.90f, 0.86f, 0.74f));
-            // 도령: 어두운 윗도리와 갓, 찌푸린 눈썹과 붉은 눈
-            var ink = new Color(0.04f, 0.03f, 0.04f);
-            Rct(new Rect(W * 0.04f, H * 0.46f, W * 0.34f, H * 0.40f), ink);
-            Disc(W * 0.21f, H * 0.36f, W * 0.10f, W * 0.10f, ink);
-            Rct(new Rect(W * 0.08f, H * 0.255f, W * 0.26f, H * 0.012f), ink);                   // 갓 챙
-            Rct(new Rect(W * 0.14f, H * 0.19f, W * 0.14f, H * 0.07f), ink);                      // 갓 윗부분
-            Disc(W * 0.17f, H * 0.37f, 6, 6, new Color(1f, 0.25f, 0.15f));
-            Disc(W * 0.25f, H * 0.37f, 6, 6, new Color(1f, 0.25f, 0.15f));
-            Bar(W * 0.165f, H * 0.345f, 30, 5, 22f, new Color(0.55f, 0.45f, 0.45f));           // 찌푸린 눈썹
-            Bar(W * 0.255f, H * 0.345f, 30, 5, -22f, new Color(0.55f, 0.45f, 0.45f));
-            Bar(W * 0.21f, H * 0.42f, 34, 5, 0f, new Color(0.55f, 0.20f, 0.18f));              // 앙다문 입
-            // 화면을 덮는 도령의 커다란 그림자
-            Disc(W * 0.25f, H * 0.35f, W * 0.78f, H * 0.52f, new Color(0f, 0f, 0f, 0.28f));
-            // 문 밖으로 튀어 나가는 고양이와 달리는 선
-            var cat = new Color(0.65f, 0.45f, 0.80f);
-            Disc(W * 0.55f, H * 0.74f, 34, 20, cat);
-            Disc(W * 0.47f, H * 0.70f, 17, 15, cat);
-            Disc(W * 0.455f, H * 0.665f, 5, 7, cat);
-            Disc(W * 0.485f, H * 0.665f, 5, 7, cat);
-            Disc(W * 0.46f, H * 0.70f, 3, 3, new Color(1f, 0.9f, 0.3f));
-            Disc(W * 0.485f, H * 0.70f, 3, 3, new Color(1f, 0.9f, 0.3f));
-            Bar(W * 0.70f, H * 0.72f, 50, 3, 0f, new Color(1f, 1f, 1f, 0.45f));
-            Bar(W * 0.72f, H * 0.76f, 60, 3, 0f, new Color(1f, 1f, 1f, 0.35f));
-            Bar(W * 0.69f, H * 0.80f, 44, 3, 0f, new Color(1f, 1f, 1f, 0.25f));
-        }
-
-        /// <summary>그림 2: 쥐구멍 안의 어미 쥐와 마른 새끼들, 문 앞에서 돌아보며 다짐하는 쥐.</summary>
-        void DrawCutVow(float W, float H)
-        {
-            Rct(new Rect(0, 0, W, H), new Color(0.06f, 0.08f, 0.16f));
-            Disc(W * 0.82f, H * 0.14f, 26, 26, new Color(0.93f, 0.92f, 0.80f));                   // 달
-            Rct(new Rect(0, H * 0.62f, W, H * 0.38f), new Color(0.13f, 0.10f, 0.08f));           // 땅
-            // 쥐구멍: 땅 위로 솟은 둥근 입구와 그 안의 희미한 불빛
-            Disc(W * 0.40f, H * 0.62f, W * 0.34f, H * 0.24f, new Color(0.02f, 0.015f, 0.015f));
-            Disc(W * 0.40f, H * 0.62f, W * 0.28f, H * 0.19f, new Color(0.20f, 0.14f, 0.09f));
-            Rct(new Rect(0, H * 0.62f, W, H * 0.38f), new Color(0.13f, 0.10f, 0.08f));           // 입구의 아래쪽 반을 땅으로 덮음
-            Rct(new Rect(W * 0.12f, H * 0.62f, W * 0.56f, H * 0.04f), new Color(0.20f, 0.14f, 0.09f));
-            // 어미 쥐(마르고 웅크림)와 새끼 셋
-            var mom = new Color(0.58f, 0.55f, 0.52f);
-            Disc(W * 0.34f, H * 0.60f, 40, 24, mom);
-            Disc(W * 0.255f, H * 0.575f, 15, 14, mom);
-            Disc(W * 0.245f, H * 0.545f, 7, 7, mom);
-            var pup = new Color(0.70f, 0.67f, 0.62f);
-            for (int i = 0; i < 3; i++)
-            {
-                float px = W * (0.46f + i * 0.07f);
-                Disc(px, H * 0.61f, 18, 11, pup);
-                Disc(px - 12, H * 0.60f, 7, 7, pup);
-                for (int k = 0; k < 3; k++) Bar(px - 4 + k * 6, H * 0.61f, 10, 1.5f, 90f, new Color(0.35f, 0.32f, 0.30f)); // 앙상한 갈비
-            }
-            // 구멍 밖 문 앞: 돌아보며 다짐하는 쥐
-            var me = new Color(0.66f, 0.63f, 0.60f);
-            float rx = W * 0.76f, ry = H * 0.60f;
-            Disc(rx, ry, 34, 26, me);
-            Disc(rx - 30, ry - 20, 16, 15, me);
-            Disc(rx - 33, ry - 44, 8, 8, me * 0.9f);
-            Disc(rx - 18, ry - 44, 8, 8, me * 0.9f);
-            Disc(rx - 37, ry - 22, 3, 3, new Color(0.05f, 0.04f, 0.04f));
-            Bar(rx - 37, ry - 29, 12, 3, 20f, new Color(0.2f, 0.17f, 0.15f));                       // 굳은 눈썹
-            Bar(rx + 40, ry + 18, 56, 5, 20f, new Color(0.8f, 0.6f, 0.6f));                         // 꼬리
         }
 
         /// <summary>나를 지나는 가로선·세로선을 옅게 그려 네 구역을 보여 줍니다.</summary>
@@ -1134,6 +1130,17 @@ namespace SonTob.Game
             if (GUI.Button(new Rect(bottom.x + bottom.width - mapW, bottom.y, mapW, bh), zoomOut ? "가까이" : "지도", sButton))
                 zoomOut = !zoomOut;
 
+            if (myBubble != null && Time.time < myBubbleUntil && !zoomOut)
+            {
+                // 내 머리 위 말풍선 한 줄
+                var me = cam.WorldToScreenPoint(ToWorld(PlayerPos(), 1.1f));
+                float bx = me.x / uiScale, by = (Screen.height - me.y) / uiScale;
+                var br = new Rect(bx - 90, by - 30, 180, 28);
+                Rct(br, new Color(1f, 1f, 1f, 0.95f));
+                var bs = new GUIStyle(sSmall) { alignment = TextAnchor.MiddleCenter };
+                GUI.Label(br, myBubble, bs);
+            }
+
             if (Time.time < toastUntil && toasts.Count > 0)
             {
                 var tr = new Rect(16, H - bh - 30 - 22 * toasts.Count - 20, W - 32, 22 * toasts.Count + 8);
@@ -1154,9 +1161,10 @@ namespace SonTob.Game
         {
             switch (r)
             {
-                case EndReason.Win: return "도령으로 둔갑한 쥐는 임무 세 개를 모두 끝냈다.";
+                case EndReason.Win: return "도령으로 둔갑한 쥐는 임무 세 개를 모두 끝내고 쌀을 구했다.";
                 case EndReason.Suspicion: return "마을 사람들이 눈치챘다. 의심 100, 쥐불놀이가 되었다.";
-                case EndReason.StepsOut: return "임무를 다 못 했는데 걸음이 다했다. 둔갑이 풀려 버렸다.";
+                case EndReason.StepsOut: return "임무를 다 못 했는데 해가 졌다. 둔갑이 풀려 버렸다.";
+                case EndReason.SeenAsRat: return "진짜 도령이 네 발로 뛰는 나를 보았다. 쥐인 것이 들통났다.";
                 case EndReason.CaughtByCat: return "고양이 눈에 들어 잡혔다.";
                 case EndReason.Sunrise: return "손톱을 못 먹었는데 해가 떴다.";
                 default: return "";

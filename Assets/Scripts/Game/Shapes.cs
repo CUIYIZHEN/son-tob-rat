@@ -9,12 +9,11 @@ namespace SonTob.Game
     public static class Shapes
     {
         const int PPU = 64;
-        static Sprite diamond, diamondEdge, block, circle, ring, arrow;
+        static Sprite diamond, diamondEdge, circle, ring, arrow;
         static Sprite diamondDashed, chevron, droplet, edgeSE, edgeSW, hatch;
 
         public static Sprite Diamond { get { return diamond ?? (diamond = MakeDiamond(false)); } }
         public static Sprite DiamondEdge { get { return diamondEdge ?? (diamondEdge = MakeDiamond(true)); } }
-        public static Sprite Block { get { return block ?? (block = MakeBlock()); } }
         public static Sprite Circle { get { return circle ?? (circle = MakeCircle(false)); } }
         public static Sprite Ring { get { return ring ?? (ring = MakeCircle(true)); } }
         public static Sprite Arrow { get { return arrow ?? (arrow = MakeArrow()); } }
@@ -65,29 +64,6 @@ namespace SonTob.Game
                 }
             t.Apply();
             return Sprite.Create(t, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), PPU);
-        }
-
-        static Sprite MakeBlock()
-        {
-            // 위 마름모 + 높이 0.35 유닛의 옆면. 피벗은 바닥 마름모의 가운데.
-            int w = 64, top = 32, side = 22, h = top + side;
-            var t = NewTex(w, h);
-            for (int y = 0; y < h; y++)
-                for (int x = 0; x < w; x++)
-                {
-                    float fx = x + 0.5f, fy = y + 0.5f;
-                    // 윗면: side만큼 올린 마름모
-                    if (DiamondDist(fx, fy - side, w, top) <= 1f) { t.SetPixel(x, y, Color.white); continue; }
-                    // 옆면: 바닥 마름모를 0..side만큼 밀어 올린 자취
-                    bool body = false;
-                    for (int k = 0; k <= side && !body; k++) body = DiamondDist(fx, fy - k, w, top) <= 1f;
-                    if (!body) continue;
-                    float shade = fx < w / 2f ? 0.78f : 0.62f;
-                    t.SetPixel(x, y, new Color(shade, shade, shade, 1));
-                }
-            t.Apply();
-            float pivotY = (top / 2f) / h;
-            return Sprite.Create(t, new Rect(0, 0, w, h), new Vector2(0.5f, pivotY), PPU);
         }
 
         static Sprite MakeCircle(bool ringOnly)
