@@ -40,7 +40,7 @@ namespace SonTob.Game
         {
             new Color(0.25f, 0.45f, 0.95f),   // 사랑채: 파랑
             new Color(1f, 0.50f, 0.15f),      // 마구간: 주황
-            new Color(0.30f, 0.75f, 0.35f),   // 곳간: 초록
+            new Color(1f, 0.80f, 0.15f),      // 곳간: 노랑(UI 문서 1절)
         };
 
         const float DoubleTapSeconds = 0.3f;
@@ -104,6 +104,7 @@ namespace SonTob.Game
         // OnGUI
         float uiScale = 1f;
         GUIStyle sTitle, sBody, sSmall, sButton, sBig, sCaption, sRule;
+        GUIStyle sButtonOff, sButtonReady, sBox, sPanelDay, sPanelNight;   // HUD 부품 그림(시트 5, 6)
         Font font;
         readonly List<Rect> hudRects = new List<Rect>();
         Texture2D white;
@@ -287,6 +288,32 @@ namespace SonTob.Game
             var r = go.AddComponent<SpriteRenderer>();
             r.sprite = s; r.color = c; r.sortingOrder = order;
             return r;
+        }
+
+        // 캐릭터 그림(tools/import_art.py)은 칸 폭 1유닛 = 256픽셀, 모두 화면 오른쪽을 보도록 그려 두었다.
+        const float CharPpu = 256f;
+
+        /// <summary>
+        /// 캐릭터 한 명. 화면 아래로 가면(↘ ↙) 앞모습 name_front, 위로 가면(↗ ↖) 뒷모습 name_back,
+        /// 화면 왼쪽으로 가면 좌우를 뒤집는다(UI 문서 5절). 그림이 없으면 null.
+        /// </summary>
+        SpriteRenderer PutChar(string name, Dir facing, Vector3 pos, int order)
+        {
+            bool front = facing == Dir.PlusX || facing == Dir.PlusY;
+            var sprite = Art.Get(name + (front ? "_front" : "_back"), 0.5f, 0.04f, CharPpu);
+            if (sprite == null) return null;
+            var r = Put(dynamicRoot, sprite, pos, Color.white, order);
+            r.flipX = FacesLeft(facing);
+            return r;
+        }
+
+        /// <summary>아이콘 그림을 긴 변이 size 유닛이 되게 놓는다. 그림이 없으면 null.</summary>
+        SpriteRenderer PutIcon(string name, Vector3 pos, float size, int order)
+        {
+            var t = Art.Tex(name);
+            if (t == null) return null;
+            var sprite = Art.Get(name, 0.5f, 0.5f, Mathf.Max(t.width, t.height) / size);
+            return Put(dynamicRoot, sprite, pos, Color.white, order);
         }
 
         /// <summary>그림 파일 스프라이트를 놓습니다. 파일이 없으면 null(부르는 쪽이 도형으로 대신).</summary>
@@ -480,7 +507,7 @@ namespace SonTob.Game
                         Put(dynamicRoot, Shapes.Diamond, ToWorld(p), new Color(c.r, c.g, c.b, 0.30f), Order(p, 1), 0.9f);
                         Put(dynamicRoot, Shapes.DiamondEdge, ToWorld(p), new Color(c.r, c.g, c.b, 0.95f), Order(p, 3), 0.96f);
                     }
-                    else
+                    else if (PutIcon("i_stamp", ToWorld(p, 0.06f), 0.42f, Order(p, 8)) == null)
                         Put(dynamicRoot, Shapes.Ring, ToWorld(p, 0.04f), new Color(0.80f, 0.12f, 0.10f, 0.95f), Order(p, 8), 0.46f);
                 }
 
@@ -502,7 +529,7 @@ namespace SonTob.Game
                 shadow.transform.rotation = Quaternion.Euler(0, 0, Angle(n.Facing));
                 Color c = n.Spec.IsRealLord ? LordCol * 0.75f + Color.black * 0.25f : new Color(0.45f, 0.42f, 0.40f);
                 c.a = 1f;
-                var body = PutArt(dynamicRoot, NpcArt(n.Spec.Name), 0.5f, 0.06f, ToWorld(n.Pos, -0.02f), Color.white, Order(n.Pos, 10), 0.62f, FacesLeft(n.Facing));
+                var body = PutChar(NpcArt(n.Spec.Name), n.Facing, ToWorld(n.Pos, -0.02f), Order(n.Pos, 10));
                 if (body == null) body = Put(dynamicRoot, Shapes.Circle, ToWorld(n.Pos, 0.28f), c, Order(n.Pos, 10), 0.42f);
                 AddGlide(body, gd);
                 body.name = n.Name;
@@ -515,8 +542,11 @@ namespace SonTob.Game
                 if (d.SawMe.Contains(n))
                 {
                     var bubbleAt = ToWorld(n.Pos, 1.15f);
+                    bool think = d.LordThinks && n.Spec.IsRealLord;
+                    var pic = PutIcon(think ? "i_think" : "i_seen", bubbleAt, 0.42f, Bubble(n.Pos, 14));
+                    if (pic != null) { AddGlide(pic, gd); continue; }
                     AddGlide(Put(dynamicRoot, Shapes.Circle, bubbleAt, Color.white, Bubble(n.Pos, 13), 0.36f), gd);
-                    if (d.LordThinks && n.Spec.IsRealLord)
+                    if (think)
                         for (int k = -1; k <= 1; k++)
                             AddGlide(Put(dynamicRoot, Shapes.Circle, bubbleAt + new Vector3(0.07f * k, 0, 0), new Color(0.2f, 0.15f, 0.1f), Bubble(n.Pos, 14), 0.06f), gd);
                     else
@@ -530,7 +560,7 @@ namespace SonTob.Game
             // 나(도령으로 둔갑한 쥐). 달린 걸음에는 네발 모습, 걷거나 기다리면 사람 모습으로 돌아온다.
             bool four = d.FourLegs;
             var pd = Track("나", d.Player);
-            var me = PutArt(dynamicRoot, four ? "lord_run" : "lord", 0.5f, 0.06f, ToWorld(d.Player, -0.02f), Color.white, Order(d.Player, 13), 0.62f, FacesLeft(ratFacing));
+            var me = PutChar(four ? "lord_run" : "lord", ratFacing, ToWorld(d.Player, -0.02f), Order(d.Player, 13));
             if (me == null)
                 me = Put(dynamicRoot, Shapes.Circle, ToWorld(d.Player, four ? 0.18f : 0.30f), LordCol, Order(d.Player, 13), four ? 0.60f : 0.46f);
             AddGlide(me, pd);
@@ -564,11 +594,11 @@ namespace SonTob.Game
         {
             switch (name)
             {
-                case "찬모": return "villager_ajumma";
-                case "글벗 아이": return "villager_child";
-                case "장꾼": return "villager_peddler";
-                case "농부": return "villager_farmer";
-                default: return "lord";   // 진짜 도령
+                case "찬모": return "chanmo";
+                case "글벗 아이": return "kid";
+                case "장꾼": return "peddler";
+                case "농부": return "farmer";
+                default: return "real";   // 진짜 도령: 꼬리 없는 그림(시트 3B)
             }
         }
 
@@ -595,7 +625,7 @@ namespace SonTob.Game
             if (!n.Eaten)
             {
                 Put(dynamicRoot, Shapes.Diamond, ToWorld(n.NailTile), new Color(1f, 0.95f, 0.6f, 0.35f), Order(n.NailTile, 2), 0.9f);
-                if (PutArt(dynamicRoot, "nail", 0.5f, 0.5f, ToWorld(n.NailTile, 0.08f), Color.white, Order(n.NailTile, 4), 0.9f) == null)
+                if (PutIcon("i_nail", ToWorld(n.NailTile, 0.12f), 0.32f, Order(n.NailTile, 4)) == null)
                     Put(dynamicRoot, Shapes.Circle, ToWorld(n.NailTile, 0.05f), NailCol, Order(n.NailTile, 4), 0.22f);
                 Put(dynamicRoot, Shapes.Ring, ToWorld(n.NailTile, 0.05f), ActCol, Order(n.NailTile, 4), 0.34f);
             }
@@ -607,7 +637,7 @@ namespace SonTob.Game
             var cs = Put(dynamicRoot, Shapes.Droplet, ToWorld(n.Cat), ShadowCol, Order(n.Cat, 9), 0.5f);
             cs.transform.rotation = Quaternion.Euler(0, 0, Angle(n.CatNpc.Facing));
             AddGlide(cs, cg);
-            var catBody = PutArt(dynamicRoot, "cat", 0.5f, 0.06f, ToWorld(n.Cat, -0.02f), Color.white, Order(n.Cat, 10), 0.62f, FacesLeft(n.CatNpc.Facing));
+            var catBody = PutChar("cat", n.CatNpc.Facing, ToWorld(n.Cat, -0.02f), Order(n.Cat, 10));
             if (catBody == null)
             {
                 catBody = Put(dynamicRoot, Shapes.Circle, ToWorld(n.Cat, 0.25f), CatCol, Order(n.Cat, 10), 0.42f);
@@ -618,9 +648,10 @@ namespace SonTob.Game
 
             // 쥐(웅크린 모습은 새벽에)
             bool curled = mode == Mode.Dawn;
-            string ratArt = curled ? "rat_curled" : "rat";
             var rg = Track("나", n.Player);
-            var ratSr = PutArt(dynamicRoot, ratArt, 0.5f, 0.08f, ToWorld(n.Player, -0.02f), Color.white, Order(n.Player, 13), curled ? 0.6f : 0.55f, FacesLeft(ratFacing));
+            var ratSr = curled
+                ? PutArt(dynamicRoot, "rat_curled", 0.5f, 0.06f, ToWorld(n.Player, -0.02f), Color.white, Order(n.Player, 13), 1f, FacesLeft(ratFacing))
+                : PutChar("rat", ratFacing, ToWorld(n.Player, -0.02f), Order(n.Player, 13));
             bool ratDrawn = ratSr != null;
             if (!ratDrawn)
                 ratSr = Put(dynamicRoot, Shapes.Circle, ToWorld(n.Player, curled ? 0.12f : 0.15f), new Color(0.62f, 0.60f, 0.58f), Order(n.Player, 13), curled ? 0.34f : 0.30f);
@@ -806,22 +837,10 @@ namespace SonTob.Game
             float far = Mathf.Max(4.6f, 3.05f / aspect);
             float size = whole ? far : near;
             cam.orthographicSize = Mathf.Lerp(cam.orthographicSize, size, 0.2f);
-            Vector3 center;
-            if (whole) center = new Vector3(0, -4.1f, 0);
-            else
-            {
-                // 지도 그림 가장자리에서는 더 따라가지 않고 멈춘다.
-                float halfW = size * aspect;
-                float cx = MapHalfWorldW < halfW ? 0f : Mathf.Clamp(camTarget.x, -MapHalfWorldW + halfW, MapHalfWorldW - halfW);
-                float cy = Mathf.Clamp(camTarget.y, MapBottomWorld + size, MapTopWorld - size);
-                center = new Vector3(cx, cy, 0);
-            }
-            var target = new Vector3(center.x, center.y - 0.4f, -10f);
+            // 가까이: 주인공(몸 가운데)이 늘 화면 한가운데. 지도 가장자리에서도 따라가고, 지도 밖은 빈 바탕으로 보인다(jin 12-10).
+            var target = whole ? new Vector3(0, -4.5f, -10f) : new Vector3(camTarget.x, camTarget.y + 0.3f, -10f);
             cam.transform.position = Vector3.Lerp(cam.transform.position, target, 0.2f);
         }
-
-        // 지도 그림이 세계 좌표에서 차지하는 범위(가로 ±2.99, 세로 +0.26 ~ −8.6)
-        const float MapHalfWorldW = 2.99f, MapTopWorld = 0.26f, MapBottomWorld = -8.6f;
 
         bool PointerOverHud(Vector3 mouse)
         {
@@ -845,12 +864,49 @@ namespace SonTob.Game
             sCaption.normal.textColor = Color.white;
             sRule = new GUIStyle(sBody) { fontSize = 23, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             if (font != null) { sBody.font = sSmall.font = sTitle.font = sBig.font = sButton.font = sCaption.font = sRule.font = font; }
+
+            // HUD 그림: 가운데를 늘려 쓰는 9조각(UI 문서 8절). 그림이 없으면 기본 모양.
+            var ink = new Color(0.22f, 0.12f, 0.05f);
+            sButton = Skin(sButton, "b_norm", "b_press", 16, ink);
+            sButtonOff = Skin(new GUIStyle(sButton), "b_dis", "b_dis", 16, new Color(0.35f, 0.32f, 0.30f));
+            sButtonReady = Skin(new GUIStyle(sButton), "b_ready", "b_press", 18, ink);
+            sBox = Skin(new GUIStyle(), "box", null, 28, ink);
+            sPanelDay = Skin(new GUIStyle(), "p_day", null, 22, ink);
+            sPanelNight = Skin(new GUIStyle(), "p_night", null, 22, ink);
         }
 
+        static GUIStyle Skin(GUIStyle st, string normal, string active, int border, Color text)
+        {
+            var n = Art.Tex(normal);
+            if (n == null) return st;
+            st.normal.background = n; st.hover.background = n; st.focused.background = n;
+            var a = active != null ? Art.Tex(active) : null;
+            st.active.background = a != null ? a : n;
+            st.border = new RectOffset(border, border, border, border);
+            st.normal.textColor = st.hover.textColor = st.active.textColor = st.focused.textColor = text;
+            st.alignment = TextAnchor.MiddleCenter;
+            return st;
+        }
+
+        /// <summary>HUD 바탕 그림을 그린다(그림이 없으면 단색).</summary>
+        void Skinned(Rect r, GUIStyle st, Color fallback)
+        {
+            if (st != null && st.normal.background != null) { if (Event.current.type == EventType.Repaint) st.Draw(r, false, false, false, false); }
+            else Rct(r, fallback);
+        }
+
+        /// <summary>아이콘 그림 한 장(그림이 없으면 아무것도 안 그림).</summary>
+        void Icon(Rect r, string name)
+        {
+            var t = Art.Tex(name);
+            if (t != null) GUI.DrawTexture(r, t, ScaleMode.ScaleToFit);
+        }
+
+        /// <summary>글 상자(조작 방법, 끝 화면 등): 한지 상자 그림. 투명색을 주면 바탕 없이 자리만 잡는다.</summary>
         Rect Panel(Rect r, Color c)
         {
             hudRects.Add(r);
-            Rct(r, c);
+            if (c.a > 0f) Skinned(r, sBox, c);
             return r;
         }
 
@@ -877,13 +933,26 @@ namespace SonTob.Game
             GUI.matrix = m;
         }
 
-        /// <summary>게이지: 0~100을 10칸으로(1칸 = 10). 숫자도 함께.</summary>
+        /// <summary>게이지: 0~100을 10칸으로(1칸 = 10). 눈 아이콘(의심)과 숫자도 함께.</summary>
         void Gauge(Rect r, float v, float max, Color c, string label)
         {
             int cells = Mathf.Max(1, config.GaugeCells);
-            float labelW = 40f;
-            GUI.Label(new Rect(r.x, r.y - 1, labelW, r.height + 2), label, sSmall);
+            float labelW = 30f;
+            if (Art.Tex("i_eye") != null) Icon(new Rect(r.x, r.y - 3, 26, r.height + 6), "i_eye");
+            else GUI.Label(new Rect(r.x, r.y - 1, labelW, r.height + 2), label, sSmall);
             float x0 = r.x + labelW, w = r.width - labelW - 30f;
+            var empty = Art.Tex("g_empty");
+            var full = Art.Tex("g_full");
+            if (empty != null && full != null)
+            {
+                // 게이지 틀 그림(빈 칸 10 / 찬 칸 10)을 의심만큼 잘라 겹친다
+                float f = Mathf.Clamp01(v / max);
+                var gr = new Rect(x0, r.y, w, r.height);
+                GUI.DrawTexture(gr, empty, ScaleMode.StretchToFill);
+                if (f > 0) GUI.DrawTextureWithTexCoords(new Rect(gr.x, gr.y, gr.width * f, gr.height), full, new Rect(0, 0, f, 1));
+                GUI.Label(new Rect(x0 + w + 4, r.y - 1, 30, r.height + 2), Mathf.RoundToInt(v).ToString(), sSmall);
+                return;
+            }
             float cw = w / cells;
             float per = max / cells;
             var old = GUI.color;
@@ -1121,14 +1190,23 @@ namespace SonTob.Game
         void DrawHud(float W, float H, Color paper)
         {
             bool night = run.Phase == Phase.Night;
-            var top = Panel(new Rect(8, 8, W - 16, night ? 84 : 126), paper);
-            float x = top.x + 10, y = top.y + 6, w = top.width - 20;
+            var top = new Rect(8, 8, W - 16, night ? 92 : 134);
+            hudRects.Add(top);
+            Skinned(top, night ? sPanelNight : sPanelDay, night ? new Color(0.08f, 0.09f, 0.16f, 0.85f) : paper);
+            float x = top.x + 16, y = top.y + 10, w = top.width - 32;
+            // 밤 패널은 먹색이라 글자를 밝게
+            Color oldBig = sBig.normal.textColor, oldSmall = sSmall.normal.textColor;
+            if (night) { sBig.normal.textColor = new Color(0.98f, 0.93f, 0.80f); sSmall.normal.textColor = new Color(0.92f, 0.88f, 0.78f); }
             if (night)
             {
                 var n = run.Night;
                 GUI.Label(new Rect(x, y, w, 24), "밤 · 도령의 손톱 찾기" + (run.NightTries > 1 ? " (" + run.NightTries + "번째)" : ""), sBig); y += 28;
-                GUI.Label(new Rect(x, y, w, 20), "남은 걸음 <b>" + n.StepsLeft + "</b>/" + n.Config.NightSteps + " · 붉은 칸은 고양이 눈", sSmall); y += 20;
-                GUI.Label(new Rect(x, y, w, 20), n.CanEat ? "<b>손톱 위다. 「먹기」를 누르세요.</b>" : "노란 표시의 손톱 칸까지 가서 먹으세요.", sSmall);
+                Icon(new Rect(x, y, 20, 20), "i_paw");
+                GUI.Label(new Rect(x + 24, y, w * 0.45f, 20), "남은 걸음 <b>" + n.StepsLeft + "</b>/" + n.Config.NightSteps, sSmall);
+                Icon(new Rect(x + w * 0.48f, y, 20, 20), "i_catpaw");
+                GUI.Label(new Rect(x + w * 0.48f + 24, y, w * 0.52f - 24, 20), "붉은 칸은 고양이 눈", sSmall); y += 22;
+                Icon(new Rect(x, y, 20, 20), "i_nail");
+                GUI.Label(new Rect(x + 24, y, w - 24, 20), n.CanEat ? "<b>손톱 위다. 「먹기」를 누르세요.</b>" : "빛나는 손톱 칸까지 가서 먹으세요.", sSmall);
             }
             else
             {
@@ -1136,13 +1214,22 @@ namespace SonTob.Game
                 GUI.Label(new Rect(x, y, w, 24), "낮 · 도령으로 둔갑", sBig); y += 28;
                 Gauge(new Rect(x, y, w, 18), d.Suspicion, d.Config.MaxSuspicion, new Color(0.85f, 0.25f, 0.2f), "의심");
                 y += 24;
-                GUI.Label(new Rect(x, y, w, 20), "남은 걸음 <b>" + d.StepsLeft + "</b>/" + d.StepLimit + (run.Bonus > 0 ? " (밤 보너스 +" + run.Bonus + ")" : ""), sSmall); y += 20;
+                Icon(new Rect(x, y, 20, 20), "i_paw");
+                GUI.Label(new Rect(x + 24, y, w - 24, 20), "남은 걸음 <b>" + d.StepsLeft + "</b>/" + d.StepLimit + (run.Bonus > 0 ? " (밤 보너스 +" + run.Bonus + ")" : ""), sSmall); y += 22;
+                string[] missionIcons = { "i_book", "i_trap", "i_rice" };
                 for (int i = 0; i < d.As.Missions.Length; i++)
                 {
-                    string mark = d.Done[i] ? "■ " : "□ ";
-                    GUI.Label(new Rect(x + (i % 3) * (w / 3), y, w / 3, 20), mark + d.As.MissionNames[i], sSmall);
+                    float mx = x + (i % 3) * (w / 3);
+                    if (Art.Tex("i_box") != null)
+                    {
+                        Icon(new Rect(mx, y + 1, 18, 18), d.Done[i] ? "i_boxcheck" : "i_box");
+                        Icon(new Rect(mx + 20, y, 22, 20), missionIcons[i % 3]);
+                        GUI.Label(new Rect(mx + 44, y, w / 3 - 44, 20), d.As.MissionNames[i], sSmall);
+                    }
+                    else GUI.Label(new Rect(mx, y, w / 3, 20), (d.Done[i] ? "■ " : "□ ") + d.As.MissionNames[i], sSmall);
                 }
             }
+            sBig.normal.textColor = oldBig; sSmall.normal.textColor = oldSmall;
 
             // 화면 아래 버튼: 기다리기는 늘, 먹기 · 임무하기는 그 칸 위에서만(기획서 2.1)
             float bh = 52;
@@ -1152,10 +1239,8 @@ namespace SonTob.Game
             float left = bottom.width - mapW - 6;
             float aw = left * 0.62f, ww = left - aw - 6;
             string actLabel = night ? run.Night.ActLabel() : run.DayState.ActLabel();
-            var oldColor = GUI.color;
-            if (!canAct) GUI.color = new Color(1, 1, 1, 0.35f);                     // 비활성(흐릿한 색)
-            bool actPressed = GUI.Button(new Rect(bottom.x, bottom.y, aw, bh), night ? "먹기" : "임무하기", sButton);
-            GUI.color = oldColor;
+            // 꺼짐(흐린 버튼) / 할 수 있음(노란 테두리 버튼)
+            bool actPressed = GUI.Button(new Rect(bottom.x, bottom.y, aw, bh), night ? "먹기" : "임무하기", canAct ? sButtonReady : sButtonOff);
             if (actPressed && canAct) ActOrWait(true);
             if (GUI.Button(new Rect(bottom.x + aw + 6, bottom.y, ww, bh), "기다리기", sButton)) ActOrWait(false);
             if (canAct && !night)
