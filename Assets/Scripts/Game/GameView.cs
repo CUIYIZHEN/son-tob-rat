@@ -26,7 +26,6 @@ namespace SonTob.Game
         static readonly Color SightCol = new Color(1f, 0.45f, 0.65f);          // 사람 눈: 분홍(기획서 4.2)
         static readonly Color RealSightCol = new Color(0.92f, 0.18f, 0.18f);
         static readonly Color CatSightCol = new Color(0.95f, 0.15f, 0.15f);
-        static readonly Color DarkCol = new Color(0.02f, 0.03f, 0.07f, 0.80f);
         static readonly Color CatCol = new Color(0.65f, 0.45f, 0.80f);
         static readonly Color WalkCol = new Color(1f, 1f, 1f, 0.55f);
         static readonly Color RunCol = new Color(0.35f, 0.60f, 1f, 0.60f);
@@ -69,8 +68,7 @@ namespace SonTob.Game
         // 처음에는 설화 한 줄만(기획서 6.1). 밤 목표는 밤이 시작될 때 아래에, 낮 규칙은 새벽에 보여 준다.
         const string Legend = "제 몸에서 떨어진 것을 함부로 버리면,\n그걸 먹은 쥐가 어느 밤\n내 얼굴로 돌아온다고 했다.";
         const string NightGoal = "고양이를 피해 손톱을 먹자";
-        const string DayRuleA = "해가 지기 전, 도령 노릇을 하며 임무 세 개를 끝내자.";
-        const string DayRuleB = "달리다 들키면 의심 +50. 의심 100이나 걸음 0이면 실패.";
+        const string DayRuleA = "임무 세 개를 끝내자. 달리다 들키면 의심 +50.";
 
         // 쥐가 바라보는 방향(밤에 앞 3칸만 보임)
         Dir ratFacing = Dir.PlusX;
@@ -260,6 +258,9 @@ namespace SonTob.Game
 
         static int Order(Pos p, int layer) { return (p.X + p.Y) * 20 + layer; }
 
+        /// <summary>머리 위 말풍선(다음 걸음, 들킴)은 건물 가림 층보다 위에 그려 건물 뒤에 있어도 보이게 한다.</summary>
+        static int Bubble(Pos p, int layer) { return 1000 + Order(p, layer); }
+
         static Vector3 ScreenVector(Dir d)
         {
             switch (d)
@@ -343,7 +344,7 @@ namespace SonTob.Game
 
         // ───────────────────────── 그리기
 
-        static readonly Color NightMapTint = new Color(0.30f, 0.34f, 0.52f);
+        static readonly Color NightMapTint = new Color(0.52f, 0.62f, 0.92f);
 
         void BuildStatic()
         {
@@ -351,7 +352,7 @@ namespace SonTob.Game
             prevPos.Clear();
             var map = run.Map;
             bool night = run.Phase == Phase.Night;
-            cam.backgroundColor = night ? new Color(0.04f, 0.05f, 0.09f) : new Color(0.93f, 0.95f, 0.98f);
+            cam.backgroundColor = night ? new Color(0.05f, 0.06f, 0.12f) : new Color(0.91f, 0.88f, 0.81f);
 
             // 지도 그림 한 장(기획서 3장, UI 문서 2절). 칸 (0,0)의 가운데를 원점에 맞추고,
             // 가로는 칸 폭 1, 세로는 칸 높이 0.5가 되도록 늘린다.
@@ -362,6 +363,7 @@ namespace SonTob.Game
                 var sprite = Art.Get("map_day", MapU0 / mapTex.width, 1f - MapV0 / mapTex.height, ppu);
                 var bg = Put(staticRoot, sprite, Vector3.zero, night ? NightMapTint : Color.white, -100);
                 bg.transform.localScale = new Vector3(1f, (MapHalfW * 2f) / (MapHalfH * 4f), 1f);
+                BuildOccluders(mapTex.width, mapTex.height, night);
                 return;
             }
 
@@ -386,6 +388,31 @@ namespace SonTob.Game
                     if (map.CharAt(p) == Village.RatHole) Put(staticRoot, Shapes.Circle, ToWorld(p), HoleCol, Order(p, 1), 0.35f);
                     if (tile == Tile.DogHole) Put(staticRoot, Shapes.Circle, ToWorld(p), new Color(0.1f, 0.08f, 0.06f), Order(p, 1), 0.28f);
                 }
+        }
+
+        /// <summary>
+        /// 가림(깊이 정렬, 기획서 4.2): 지도 그림에서 물체(건물 · 담 · 나무) 픽셀만 발밑 칸의 깊이(x + y)별로 잘라 둔 그림(occ_깊이.png, 위치는 occ.txt의 줄 「깊이 x0 y0 너비 높이」)을
+        /// 사람 · 고양이 · 쥐보다 앞에 다시 그린다. 깊이가 d인 물체는 x + y가 d보다 작은 칸(= 물체 뒤쪽)에 선 사람을 가리고, 같거나 큰 칸(= 앞쪽)에 선 사람은 가리지 않는다.
+        /// 배경 그림과 같은 픽셀을 덮어 그리므로 아무도 뒤에 없으면 눈에 띄지 않는다. 파일이 없으면 가림 없이 배경만 보인다.
+        /// </summary>
+        void BuildOccluders(int texW, int texH, bool night)
+        {
+            var meta = Resources.Load<TextAsset>("Art/occ");
+            if (meta == null) return;
+            float ppu = MapHalfW * 2f;
+            foreach (var line in meta.text.Split('\n'))
+            {
+                var f = line.Trim().Split(' ');
+                if (f.Length != 5) continue;
+                int d, x0, y0, w, h;
+                if (!int.TryParse(f[0], out d) || !int.TryParse(f[1], out x0) || !int.TryParse(f[2], out y0) || !int.TryParse(f[3], out w) || !int.TryParse(f[4], out h)) continue;
+                if (Art.Tex("occ_" + d) == null) continue;
+                // 잘라 낸 그림 안에서 칸 (0,0) 가운데(MapU0, MapV0)의 위치 비율. 그림 세로는 위가 y0이고 스프라이트 피벗은 아래가 0이다.
+                var sprite = Art.Get("occ_" + d, (MapU0 - x0) / w, 1f - (MapV0 - y0) / h, ppu);
+                if (sprite == null) continue;
+                var sr = Put(staticRoot, sprite, Vector3.zero, night ? NightMapTint : Color.white, d * 20 - 1);
+                sr.transform.localScale = new Vector3(1f, (MapHalfW * 2f) / (MapHalfH * 4f), 1f);
+            }
         }
 
         void Refresh()
@@ -482,37 +509,20 @@ namespace SonTob.Game
                 if (n.Spec.IsRealLord)
                     AddGlide(Put(dynamicRoot, Shapes.Ring, ToWorld(n.Pos, 0.02f), RealSightCol, Order(n.Pos, 9), 0.62f), gd);
 
-                // 다음 걸음(기획서 4.2): 멈춤 = 노란 동그라미, 한 칸 = 화살표 하나, 두 칸 = 화살표 둘. 갈 칸은 노란 테두리.
-                var yellow = new Color(1f, 0.86f, 0.22f, 1f);
-                var head = ToWorld(n.Pos, 0.86f);
-                if (n.Planned == 0)
-                    AddGlide(Put(dynamicRoot, Shapes.Circle, head, yellow, Order(n.Pos, 12), 0.2f), gd);
-                else
-                {
-                    var next = n.NextFacing();
-                    var v = ScreenVector(next).normalized;
-                    for (int k = 0; k < n.Planned; k++)
-                    {
-                        var arrow = Put(dynamicRoot, Shapes.Arrow, head + v * (0.1f + 0.2f * k - 0.1f * (n.Planned - 1)), yellow, Order(n.Pos, 12), 0.5f);
-                        arrow.transform.rotation = Quaternion.Euler(0, 0, Angle(next));
-                        AddGlide(arrow, gd);
-                    }
-                    var to = n.NextPos();
-                    Put(dynamicRoot, Shapes.DiamondEdge, ToWorld(to), new Color(1f, 0.86f, 0.22f, 0.9f), Order(to, 3), 0.86f);
-                }
+                DrawNextStep(n, gd);
 
                 // 들켰을 때: 느낌표 말풍선, 진짜 도령이 걷는 나를 보면 점 세 개
                 if (d.SawMe.Contains(n))
                 {
                     var bubbleAt = ToWorld(n.Pos, 1.15f);
-                    AddGlide(Put(dynamicRoot, Shapes.Circle, bubbleAt, Color.white, Order(n.Pos, 13), 0.36f), gd);
+                    AddGlide(Put(dynamicRoot, Shapes.Circle, bubbleAt, Color.white, Bubble(n.Pos, 13), 0.36f), gd);
                     if (d.LordThinks && n.Spec.IsRealLord)
                         for (int k = -1; k <= 1; k++)
-                            AddGlide(Put(dynamicRoot, Shapes.Circle, bubbleAt + new Vector3(0.07f * k, 0, 0), new Color(0.2f, 0.15f, 0.1f), Order(n.Pos, 14), 0.06f), gd);
+                            AddGlide(Put(dynamicRoot, Shapes.Circle, bubbleAt + new Vector3(0.07f * k, 0, 0), new Color(0.2f, 0.15f, 0.1f), Bubble(n.Pos, 14), 0.06f), gd);
                     else
                     {
-                        AddGlide(Put(dynamicRoot, Shapes.Circle, bubbleAt + new Vector3(0, 0.03f, 0), new Color(0.85f, 0.15f, 0.1f), Order(n.Pos, 14), 0.07f), gd);
-                        AddGlide(Put(dynamicRoot, Shapes.Circle, bubbleAt + new Vector3(0, -0.07f, 0), new Color(0.85f, 0.15f, 0.1f), Order(n.Pos, 14), 0.045f), gd);
+                        AddGlide(Put(dynamicRoot, Shapes.Circle, bubbleAt + new Vector3(0, 0.03f, 0), new Color(0.85f, 0.15f, 0.1f), Bubble(n.Pos, 14), 0.07f), gd);
+                        AddGlide(Put(dynamicRoot, Shapes.Circle, bubbleAt + new Vector3(0, -0.07f, 0), new Color(0.85f, 0.15f, 0.1f), Bubble(n.Pos, 14), 0.045f), gd);
                     }
                 }
             }
@@ -526,6 +536,28 @@ namespace SonTob.Game
             AddGlide(me, pd);
             AddGlide(Put(dynamicRoot, Shapes.Ring, ToWorld(d.Player, 0.02f), new Color(1f, 0.95f, 0.5f), Order(d.Player, 12), 0.62f), pd);
             camTarget = ToWorld(d.Player);
+        }
+
+        /// <summary>머리 위 다음 걸음 표시(기획서 4.2): 멈춤 = 노란 동그라미, 한 칸 = 화살표 하나, 두 칸 = 화살표 둘. 갈 칸은 노란 테두리. 고양이에게도 쓴다.</summary>
+        void DrawNextStep(Npc n, Vector3 gd)
+        {
+            var yellow = new Color(1f, 0.86f, 0.22f, 1f);
+            var head = ToWorld(n.Pos, 0.86f);
+            if (n.Planned == 0)
+            {
+                AddGlide(Put(dynamicRoot, Shapes.Circle, head, yellow, Bubble(n.Pos, 12), 0.2f), gd);
+                return;
+            }
+            var next = n.NextFacing();
+            var v = ScreenVector(next).normalized;
+            for (int k = 0; k < n.Planned; k++)
+            {
+                var arrow = Put(dynamicRoot, Shapes.Arrow, head + v * (0.1f + 0.2f * k - 0.1f * (n.Planned - 1)), yellow, Bubble(n.Pos, 12), 0.5f);
+                arrow.transform.rotation = Quaternion.Euler(0, 0, Angle(next));
+                AddGlide(arrow, gd);
+            }
+            var to = n.NextPos();
+            Put(dynamicRoot, Shapes.DiamondEdge, ToWorld(to), new Color(1f, 0.86f, 0.22f, 0.9f), Order(to, 3), 0.86f);
         }
 
         static string NpcArt(string name)
@@ -544,15 +576,11 @@ namespace SonTob.Game
         {
             var map = n.Map;
 
-            // 어둠: 쥐는 바라보는 방향 앞 3칸(과 제 칸)만 본다(기획서 4.1). 지도 그림은 남색으로 어둡게 깔려 있다.
+            // 달빛: 지도는 남색으로만 낮추고 칸마다 어둠을 덮지 않는다. 쥐가 바라보는 앞 3칸(과 제 칸)만 따뜻하게 더 밝다(기획서 4.1).
             var lit = new HashSet<Pos>(Npc.SightLine(map, n.Player, ratFacing, n.Config.SightLength));
             lit.Add(n.Player);
-            for (int y = 0; y < map.Height; y++)
-                for (int x = 0; x < map.Width; x++)
-                {
-                    var p = new Pos(x, y);
-                    if (map.InMap(p) && !lit.Contains(p)) Put(dynamicRoot, Shapes.Diamond, ToWorld(p), DarkCol, Order(p, 1), 1.02f);
-                }
+            foreach (var p in lit)
+                Put(dynamicRoot, Shapes.Diamond, ToWorld(p), new Color(1f, 0.90f, 0.66f, 0.20f), Order(p, 1), 1.02f);
 
             // 고양이 눈: 어둠 속에서도 붉게 보인다(자기 칸 포함). 다음 걸음에 닿을 칸은 점선.
             foreach (var p in n.CatCone())
@@ -586,6 +614,7 @@ namespace SonTob.Game
                 AddGlide(Put(dynamicRoot, Shapes.Circle, ToWorld(n.Cat, 0.42f), CatCol, Order(n.Cat, 11), 0.24f), cg);
             }
             AddGlide(catBody, cg);
+            DrawNextStep(n.CatNpc, cg);
 
             // 쥐(웅크린 모습은 새벽에)
             bool curled = mode == Mode.Dawn;
@@ -771,16 +800,28 @@ namespace SonTob.Game
         {
             float aspect = Mathf.Max(0.3f, cam.aspect);
             bool close = mode == Mode.Playing || mode == Mode.Dawn || mode == Mode.Tutorial;
-            // 가까이: 마름모 7칸쯤이 가로에 들어오게. 지도 보기: 마을 전체.
-            // 지도 보기: 세로 띠 전체(가로 약 5칸, 세로 x + y = 4~29).
-            float near = Mathf.Max(2.4f, 3.6f / aspect);
-            float far = Mathf.Max(3.9f, 2.9f / aspect);
-            float size = (zoomOut || !close) ? far : near;
+            bool whole = zoomOut || !close;
+            // 가까이: 주인공을 가운데에 두고 마름모 4칸쯤이 가로에 들어오게(기획서 2.5). 지도: 집 전체.
+            float near = Mathf.Max(1.8f, 2.0f / aspect);
+            float far = Mathf.Max(4.6f, 3.05f / aspect);
+            float size = whole ? far : near;
             cam.orthographicSize = Mathf.Lerp(cam.orthographicSize, size, 0.2f);
-            var center = (zoomOut || !close) ? new Vector3(0, -4.1f, 0) : camTarget;
+            Vector3 center;
+            if (whole) center = new Vector3(0, -4.1f, 0);
+            else
+            {
+                // 지도 그림 가장자리에서는 더 따라가지 않고 멈춘다.
+                float halfW = size * aspect;
+                float cx = MapHalfWorldW < halfW ? 0f : Mathf.Clamp(camTarget.x, -MapHalfWorldW + halfW, MapHalfWorldW - halfW);
+                float cy = Mathf.Clamp(camTarget.y, MapBottomWorld + size, MapTopWorld - size);
+                center = new Vector3(cx, cy, 0);
+            }
             var target = new Vector3(center.x, center.y - 0.4f, -10f);
             cam.transform.position = Vector3.Lerp(cam.transform.position, target, 0.2f);
         }
+
+        // 지도 그림이 세계 좌표에서 차지하는 범위(가로 ±2.99, 세로 +0.26 ~ −8.6)
+        const float MapHalfWorldW = 2.99f, MapTopWorld = 0.26f, MapBottomWorld = -8.6f;
 
         bool PointerOverHud(Vector3 mouse)
         {
@@ -964,20 +1005,15 @@ namespace SonTob.Game
 
         void DrawTutorial(float W, float H, Color paper)
         {
-            Rct(new Rect(0, 0, W, H), new Color(0.02f, 0.03f, 0.07f, 0.72f));   // 뒤의 밤 지도를 어둡게
-            var r = Panel(new Rect(16, H * 0.10f, W - 32, 440), paper);
+            Rct(new Rect(0, 0, W, H), new Color(0.02f, 0.03f, 0.07f, 0.55f));   // 뒤의 밤 지도를 살짝 어둡게
+            var r = Panel(new Rect(16, H * 0.22f, W - 32, 250), paper);
             GUILayout.BeginArea(new Rect(r.x + 18, r.y + 14, r.width - 36, r.height - 28));
             GUILayout.Label("조작 방법", sTitle);
-            GUILayout.Space(8);
-            GUILayout.Label("<b>① 빈 곳을 누르기</b>", sBig);
-            GUILayout.Label("내 위치를 기준으로 화면이 네 구역으로 나뉘어요. 누른 구역 쪽으로 한 칸 걸어요. 빠르게 두 번 누르면 두 칸 달려요.", sBody);
-            GUILayout.Space(8);
-            GUILayout.Label("<b>② 길 위에 뜬 칸을 누르기</b>", sBig);
-            GUILayout.Label("<b>하얀 테두리</b> 칸은 한 칸 걷기, <b>파란 테두리</b> 칸은 두 칸 달리기예요. 내가 선 칸을 누르면 기다려요.", sBody);
-            GUILayout.Space(8);
-            GUILayout.Label("<b>붉은 칸</b>은 고양이 눈이에요. 눈에 든 채로 있으면 잡혀요. 걷기 · 달리기 · 기다리기는 모두 1걸음이에요.", sBody);
+            GUILayout.Space(6);
+            GUILayout.Label("칸을 누르면 걷고, 같은 칸을 빠르게 두 번 누르면 달려요.", sBody);
+            GUILayout.Label("붉은 칸은 고양이 눈이에요.", sBody);
             GUILayout.FlexibleSpace();
-            if (GUILayout.Button("알겠어요, 시작", sButton, GUILayout.Height(48))) BeginPlaying();
+            if (GUILayout.Button("시작", sButton, GUILayout.Height(48))) BeginPlaying();
             GUILayout.EndArea();
         }
 
@@ -1033,11 +1069,11 @@ namespace SonTob.Game
         /// <summary>낮 규칙 두 줄(큰 글자). 새벽 화면 아래, 그리고 낮이 시작된 뒤 몇 초 동안 위쪽에.</summary>
         void DrawDayRule(float W, float y, bool panel)
         {
-            var r = new Rect(16, y, W - 32, 130);
+            var r = new Rect(16, y, W - 32, 76);
             if (panel) Panel(r, new Color(0.98f, 0.96f, 0.90f, 0.95f));
             var old = sRule.normal.textColor;
             sRule.normal.textColor = new Color(0.25f, 0.12f, 0.05f);
-            GUI.Label(new Rect(r.x + 14, r.y + 8, r.width - 28, r.height - 16), DayRuleA + "\n" + DayRuleB, sRule);
+            GUI.Label(new Rect(r.x + 14, r.y + 8, r.width - 28, r.height - 16), DayRuleA, sRule);
             sRule.normal.textColor = old;
         }
 

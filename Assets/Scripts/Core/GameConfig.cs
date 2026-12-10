@@ -15,7 +15,7 @@ namespace SonTob.Core
         public int BonusCap = 3;             // 보너스 상한
 
         // 낮
-        public int DaySteps = 30;            // 시작 남은 걸음 (보너스 전)
+        public int DaySteps = 20;            // 시작 남은 걸음 (보너스 전). 걷기만 하면 29걸음이라 보너스를 더해도 최소 6번은 달려야 한다
         public int SightLength = 3;          // 사람 · 고양이 · 쥐의 시선(칸)
         public int RunSeenSuspicion = 50;    // 달리는(네발) 모습을 사람 눈에 들키면
         public int RealLordSuspicion = 50;   // 진짜 도령에게 걷는 모습을 들키면
