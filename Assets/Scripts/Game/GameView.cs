@@ -258,6 +258,9 @@ namespace SonTob.Game
 
         static int Order(Pos p, int layer) { return (p.X + p.Y) * 20 + layer; }
 
+        /// <summary>머리 위 말풍선(다음 걸음, 들킴)은 건물 가림 층보다 위에 그려 건물 뒤에 있어도 보이게 한다.</summary>
+        static int Bubble(Pos p, int layer) { return 1000 + Order(p, layer); }
+
         static Vector3 ScreenVector(Dir d)
         {
             switch (d)
@@ -512,14 +515,14 @@ namespace SonTob.Game
                 if (d.SawMe.Contains(n))
                 {
                     var bubbleAt = ToWorld(n.Pos, 1.15f);
-                    AddGlide(Put(dynamicRoot, Shapes.Circle, bubbleAt, Color.white, Order(n.Pos, 13), 0.36f), gd);
+                    AddGlide(Put(dynamicRoot, Shapes.Circle, bubbleAt, Color.white, Bubble(n.Pos, 13), 0.36f), gd);
                     if (d.LordThinks && n.Spec.IsRealLord)
                         for (int k = -1; k <= 1; k++)
-                            AddGlide(Put(dynamicRoot, Shapes.Circle, bubbleAt + new Vector3(0.07f * k, 0, 0), new Color(0.2f, 0.15f, 0.1f), Order(n.Pos, 14), 0.06f), gd);
+                            AddGlide(Put(dynamicRoot, Shapes.Circle, bubbleAt + new Vector3(0.07f * k, 0, 0), new Color(0.2f, 0.15f, 0.1f), Bubble(n.Pos, 14), 0.06f), gd);
                     else
                     {
-                        AddGlide(Put(dynamicRoot, Shapes.Circle, bubbleAt + new Vector3(0, 0.03f, 0), new Color(0.85f, 0.15f, 0.1f), Order(n.Pos, 14), 0.07f), gd);
-                        AddGlide(Put(dynamicRoot, Shapes.Circle, bubbleAt + new Vector3(0, -0.07f, 0), new Color(0.85f, 0.15f, 0.1f), Order(n.Pos, 14), 0.045f), gd);
+                        AddGlide(Put(dynamicRoot, Shapes.Circle, bubbleAt + new Vector3(0, 0.03f, 0), new Color(0.85f, 0.15f, 0.1f), Bubble(n.Pos, 14), 0.07f), gd);
+                        AddGlide(Put(dynamicRoot, Shapes.Circle, bubbleAt + new Vector3(0, -0.07f, 0), new Color(0.85f, 0.15f, 0.1f), Bubble(n.Pos, 14), 0.045f), gd);
                     }
                 }
             }
@@ -542,14 +545,14 @@ namespace SonTob.Game
             var head = ToWorld(n.Pos, 0.86f);
             if (n.Planned == 0)
             {
-                AddGlide(Put(dynamicRoot, Shapes.Circle, head, yellow, Order(n.Pos, 12), 0.2f), gd);
+                AddGlide(Put(dynamicRoot, Shapes.Circle, head, yellow, Bubble(n.Pos, 12), 0.2f), gd);
                 return;
             }
             var next = n.NextFacing();
             var v = ScreenVector(next).normalized;
             for (int k = 0; k < n.Planned; k++)
             {
-                var arrow = Put(dynamicRoot, Shapes.Arrow, head + v * (0.1f + 0.2f * k - 0.1f * (n.Planned - 1)), yellow, Order(n.Pos, 12), 0.5f);
+                var arrow = Put(dynamicRoot, Shapes.Arrow, head + v * (0.1f + 0.2f * k - 0.1f * (n.Planned - 1)), yellow, Bubble(n.Pos, 12), 0.5f);
                 arrow.transform.rotation = Quaternion.Euler(0, 0, Angle(next));
                 AddGlide(arrow, gd);
             }
@@ -1007,8 +1010,8 @@ namespace SonTob.Game
             GUILayout.BeginArea(new Rect(r.x + 18, r.y + 14, r.width - 36, r.height - 28));
             GUILayout.Label("조작 방법", sTitle);
             GUILayout.Space(6);
-            GUILayout.Label("칸을 누르면 걸어요. 같은 칸을 빠르게 두 번 누르면 달려요.", sBody);
-            GUILayout.Label("붉은 칸은 고양이 눈이에요. 눈에 든 채로 있으면 잡혀요.", sBody);
+            GUILayout.Label("칸을 누르면 걷고, 같은 칸을 빠르게 두 번 누르면 달려요.", sBody);
+            GUILayout.Label("붉은 칸은 고양이 눈이에요.", sBody);
             GUILayout.FlexibleSpace();
             if (GUILayout.Button("시작", sButton, GUILayout.Height(48))) BeginPlaying();
             GUILayout.EndArea();
