@@ -337,9 +337,9 @@ namespace SonTob.Tests
     public class DayTests
     {
         /// <summary>사람 없는 낮(또는 손으로 정한 사람만 있는 낮).</summary>
-        static DayPhase EmptyDay(int bonus = 0)
+        static DayPhase EmptyDay(int bonus = 0, GameConfig config = null)
         {
-            var day = new DayPhase(new GameConfig(), Village.CreateMap(), bonus, new Random(1));
+            var day = new DayPhase(config ?? new GameConfig(), Village.CreateMap(), bonus, new Random(1));
             day.Npcs.Clear();
             return day;
         }
@@ -355,10 +355,25 @@ namespace SonTob.Tests
         static Move Run(Pos from, Dir d) { return new Move { Kind = MoveKind.Run, Dir = d, Target = from + d.Step() * 2, Middle = from + d.Step() }; }
 
         [Test]
-        public void StepLimitIsThirtyPlusBonus()
+        public void StepLimitIsTwentyPlusBonus()
         {
-            Assert.AreEqual(30, EmptyDay().StepLimit);
-            Assert.AreEqual(33, EmptyDay(3).StepLimit);
+            Assert.AreEqual(20, EmptyDay().StepLimit);
+            Assert.AreEqual(23, EmptyDay(3).StepLimit);
+        }
+
+        [Test]
+        public void WalkingOnlyCannotFinishEvenWithFullBonus()
+        {
+            // 걷기만 하면 29걸음이 필요해서, 보너스를 다 받은 23걸음으로는 임무 셋을 못 끝낸다(달리기를 섞어야 한다).
+            var day = EmptyDay(3);
+            var order = new[] { new Pos(2, 3), new Pos(8, 10), new Pos(14, 14) };
+            foreach (var stop in order)
+            {
+                foreach (var m in NightSearch.WalkTo(day.Map, day.Player, stop, false)) { if (!day.Finished && day.Ended == EndReason.None) day.Apply(m); }
+                if (day.Ended == EndReason.None) day.Apply(day.ActHere());
+            }
+            Assert.IsFalse(day.Finished);
+            Assert.AreEqual(EndReason.StepsOut, day.Ended);
         }
 
         [Test]
@@ -377,7 +392,7 @@ namespace SonTob.Tests
         [Test]
         public void WalkingTheWholeTourTakesTwentyNineSteps()
         {
-            var day = EmptyDay();
+            var day = EmptyDay(0, new GameConfig { DaySteps = 30 });   // 걷는 길 자체를 재는 시험이라 걸음을 넉넉히 준다
             var order = new[] { new Pos(2, 3), new Pos(8, 10), new Pos(14, 14) };   // 곳간 → 사랑채 → 마구간
             foreach (var stop in order)
             {
@@ -458,7 +473,7 @@ namespace SonTob.Tests
         public void RunningOutOfStepsBeforeThreeTasksFails()
         {
             var day = EmptyDay();
-            for (int i = 0; i < 30; i++) day.Apply(NightSearch.Wait());
+            for (int i = 0; i < 20; i++) day.Apply(NightSearch.Wait());
             Assert.AreEqual(EndReason.StepsOut, day.Ended);
         }
     }
@@ -474,7 +489,7 @@ namespace SonTob.Tests
             foreach (var m in fastest) run.Apply(m);
             Assert.AreEqual(Phase.Day, run.Phase);
             Assert.AreEqual(3, run.Bonus);
-            Assert.AreEqual(33, run.DayState.StepLimit);
+            Assert.AreEqual(23, run.DayState.StepLimit);
             Assert.AreEqual(new Pos(4, 4), run.DayState.Player);
         }
 
