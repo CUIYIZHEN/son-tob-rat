@@ -24,7 +24,8 @@
 |---|---|
 | `Assets/Scripts/Core` | 규칙만 담은 순수 C# (Unity 없이도 돌아감). 수치는 `GameConfig.cs` 한 곳, 지도와 사람 길은 `Village.cs` |
 | `Assets/Scripts/Game` | 화면과 입력. 지도는 `Assets/Resources/Art/map_day.png` 한 장을 깔고, 그림이 없으면 도형을 코드로 그림 |
-| `tools/make_art.py` | 캐릭터와 손톱 그림을 그리는 스크립트. `python3 tools/make_art.py`로 다시 그림 |
+| `tools/import_art.py` | jin의 캐릭터 · 아이콘 · HUD 시트와 걸음 다함 컷을 게임 그림으로 잘라 넣는 스크립트 |
+| `tools/make_occluders.py` | 지도 그림에서 건물 뒤 가림 층(occ_*.png)을 만드는 스크립트 |
 | `Assets/Editor` | WebGL 빌드 메뉴, 걸음 길 L 재기 메뉴 |
 | `Assets/Tests/EditMode` | 규칙 테스트 (지도 칸 수와 거리, L=26, 시선, 사람 길, 밤 최단 6걸음, 의심 등) |
 | `.github/workflows/build.yml` | 테스트 → WebGL 빌드 → GitHub Pages 배포 |

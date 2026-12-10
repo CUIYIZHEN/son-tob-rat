@@ -7,7 +7,7 @@
 
 ## 구현 환경
 - Unity 6, 버전은 ProjectSettings/ProjectVersion.txt 기준
-- 지도는 jin의 그림 한 장(Assets/Resources/Art/map_day.png)을 깔고, 칸 위치는 GameView의 MapU0 · MapV0 · MapHalfW · MapHalfH로 맞춘다. 캐릭터 · 손톱은 tools/make_art.py(Pillow)가 그린다. 파일이 없으면 코드 도형(Assets/Scripts/Game/Shapes.cs)으로 대신한다. 화면 글자는 OnGUI + Resources/Fonts/HUD.ttf
+- 지도는 jin의 그림 한 장(Assets/Resources/Art/map_day.png)을 깔고, 칸 위치는 GameView의 MapU0 · MapV0 · MapHalfW · MapHalfH로 맞춘다. 캐릭터 · 아이콘 · HUD 부품은 jin의 시트를 tools/import_art.py로 잘라 넣고, 건물 뒤 가림 층은 tools/make_occluders.py가 만든다. 파일이 없으면 코드 도형(Assets/Scripts/Game/Shapes.cs)으로 대신한다. 화면 글자는 OnGUI + Resources/Fonts/HUD.ttf
 - 규칙은 Unity 없는 순수 C# (Assets/Scripts/Core)
 - 배포: main에 올리면 GitHub Actions(.github/workflows/build.yml)가 테스트 → WebGL 빌드 → GitHub Pages
 

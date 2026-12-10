@@ -5,13 +5,13 @@ namespace SonTob.Game
 {
     /// <summary>
     /// Resources/Art의 그림 파일을 스프라이트로 바꿔 줍니다.
-    /// 지도(map_day)와 컷은 jin의 그림, 캐릭터 · 손톱은 tools/make_art.py가 그린다.
-    /// 파일이 없으면 null을 돌려주고, 부르는 쪽이 도형 그림으로 대신합니다.
-    /// 캐릭터는 1유닛 = 64픽셀(칸 하나가 64 × 32)이고, 지도 그림은 자기 칸 크기에 맞춘 값을 따로 준다.
+    /// 모두 jin의 그림이다. 지도(map_day)와 가림 층(occ_*)은 지도 편집기, 캐릭터 · 아이콘 · HUD 부품 · 걸음 다함 컷은
+    /// tools/import_art.py가 jin의 시트에서 잘라 넣는다. 파일이 없으면 null을 돌려주고, 부르는 쪽이 도형 그림으로 대신합니다.
+    /// 캐릭터는 1유닛(칸 폭) = 256픽셀이고, 지도 그림은 자기 칸 크기에 맞춘 값을 따로 준다.
     /// </summary>
     public static class Art
     {
-        const float PixelsPerUnit = 64f;
+        const float PixelsPerUnit = 256f;
         static readonly Dictionary<string, Texture2D> textures = new Dictionary<string, Texture2D>();
         static readonly Dictionary<string, Sprite> sprites = new Dictionary<string, Sprite>();
 
