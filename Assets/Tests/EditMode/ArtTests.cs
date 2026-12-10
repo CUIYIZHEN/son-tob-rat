@@ -8,6 +8,7 @@ namespace SonTob.Tests
     {
         [TestCase("map_day")]
         [TestCase("dawn")]
+        [TestCase("cut_sarang")]
         [TestCase("cut_magu")]
         [TestCase("end_success")]
         [TestCase("end_fail")]

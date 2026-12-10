@@ -24,7 +24,7 @@
 
 ## 남은 문제
 - 임무 컷 3장(cut_sarang · cut_magu · cut_gotgan)과 걸음이 다한 끝 컷(end_stepsout)은 그림이 없어 글자만 나온다. 같은 이름의 540 × 960 PNG를 Assets/Resources/Art에 넣으면 바로 쓰인다
-- 임무 컷 중 사랑채(cut_sarang) · 곳간(cut_gotgan) 그림은 아직 없어 글자만 나온다
+- 임무 컷 중 곳간(cut_gotgan) 그림은 아직 없어 글자만 나온다(540 × 960 PNG를 Assets/Resources/Art에 넣으면 바로 쓰인다)
 - 중문 · 협문 · 대문을 지날 때의 구역 알림(UI 문서)은 아직 없음
 - 저장소에 .meta 파일이 없음: Unity로 처음 열 때 생기는 .meta를 함께 커밋해야 함
 
